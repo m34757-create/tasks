@@ -44,6 +44,11 @@ export function areaTasks(aid) { return all('task').filter(t => isOpen(t) && t.c
 export function areas() { return all('area').filter(a => !a.trashedAt).sort(byOrder('order')); }
 export function projects(areaId) { return all('project').filter(p => !p.trashedAt && p.status === 'open' && (areaId === undefined || (p.areaId || null) === areaId)).sort(byOrder('order')); }
 export function progress(pid) { const ts = all('task').filter(t => !t.trashedAt && t.container?.type === 'project' && t.container.id === pid && t.status !== 'cancelled'); const done = ts.filter(t => t.status === 'completed').length; return { done, total: ts.length, frac: ts.length ? done / ts.length : 0 }; }
+export function checklistDone(c) {
+  const linked = c?.promotedTo ? get(c.promotedTo) : null;
+  // A promoted step and its task share one completion state.
+  return linked?.kind === 'task' && !linked.trashedAt ? linked.status !== 'open' : !!c?.done;
+}
 export function containerName(t) {
   const c = t.container || { type: 'inbox' };
   if (c.type === 'project') return get(c.id)?.title || '';

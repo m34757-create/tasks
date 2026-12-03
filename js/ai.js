@@ -3,6 +3,7 @@
 // Route "direct": this device calls the provider with a key saved in this browser only.
 import { callScript } from './sync.js';
 import { extractJson, similarity } from './util.js';
+import { checklistDone } from './views.js';
 export const PROVIDERS = {
   gemini: { name: 'Google Gemini (free tier available)', base: 'https://generativelanguage.googleapis.com/v1beta', keyUrl: 'https://aistudio.google.com/api-keys', modelHint: 'e.g. a current “Flash” model' },
   anthropic: { name: 'Anthropic Claude', base: 'https://api.anthropic.com/v1', keyUrl: 'https://console.anthropic.com/settings/keys', modelHint: 'e.g. a current Haiku or Sonnet model' },
@@ -114,7 +115,7 @@ export function taskContext(task, { project, sources, existing }) {
   if (project) lines.push(`PROJECT: ${project.title}${project.note ? `\nPROJECT NOTE: ${project.note.slice(0, 1500)}` : ''}`);
   if (task.deadline) lines.push(`DEADLINE: ${task.deadline}`);
   lines.push(`NOTE:\n${(task.note || '(empty)').slice(0, 6000)}`);
-  lines.push(`EXISTING CHECKLIST:\n${(existing || []).map(c => `- [${c.done ? 'x' : ' '}] ${c.text}`).join('\n') || '(none)'}`);
+  lines.push(`EXISTING CHECKLIST:\n${(existing || []).map(c => `- [${checklistDone(c) ? 'x' : ' '}] ${c.text}`).join('\n') || '(none)'}`);
   for (const s of sources) lines.push(`<source id="${s.id}" title="${(s.title || '').replace(/"/g, "'")}">\n${(s.text || s.url || '').slice(0, 12000)}\n</source>`);
   return lines.join('\n\n');
 }

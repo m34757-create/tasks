@@ -29,6 +29,7 @@ function resizeSidebar(width, save = false) {
   const divider = $('.column-divider');
   divider?.setAttribute('aria-valuenow', next);
   divider?.setAttribute('aria-valuemax', Math.floor(innerWidth * .45));
+  autoGrow();
   if (save) { try { localStorage.setItem(widthKey, next); } catch {} }
 }
 try {
@@ -73,6 +74,7 @@ export function go(view, id = null, { replace = false } = {}) {
 function readRoute() {
   const [, view = 'today', id = null] = (location.hash || '#/today').split('/');
   ui.editProjectNotes = null;
+  ui.revealHeadingId = null;
   const prevSheet = ui.sheetId;
   if (view === 't' && id) {
     const t = get(id) || store.recs.get(id);
@@ -102,6 +104,8 @@ export function render(force = false) {
   ui.renderNow = false;
   const app = $('#app'); const scroll = $('.list')?.scrollTop || 0; const sheetScroll = $('.sheet')?.scrollTop || 0;
   const sideScroll = $('.side-scroll')?.scrollTop || 0;
+  const details = $('.project-details');
+  if (details) ui.projectDetails = { id: details.dataset.project, open: details.open };
   const active = document.activeElement; const activeKey = active?.dataset?.key;
   document.documentElement.dataset.theme = prefs().theme === 'auto' ? '' : prefs().theme;
   document.documentElement.dataset.palette = prefs().palette || 'things';
@@ -113,6 +117,7 @@ export function render(force = false) {
   E.afterRender(); autoGrow();
 }
 export function autoGrow() { $$('textarea.notes, textarea.ttl').forEach(t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }); }
+addEventListener('resize', autoGrow);
 function countBadges() {
   const d = day(); const td = V.today(d); return { inbox: V.inbox().length, today: td.day.length + td.evening.length, overdue: V.overdueCount(d) };
 }
@@ -120,9 +125,9 @@ document.addEventListener('click', event => {
   const toggle = event.target.closest('[data-collapse-area]');
   if (!toggle) return;
   const id = toggle.dataset.collapseArea;
-  const expanded = new Set(prefs().expandedAreas || []);
-  expanded.has(id) ? expanded.delete(id) : expanded.add(id);
-  setPrefs({ expandedAreas: [...expanded] });
+  const collapsed = new Set(prefs().collapsedAreas || []);
+  collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
+  setPrefs({ collapsedAreas: [...collapsed] });
   render(true);
   $('[data-collapse-area="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
 });
@@ -139,12 +144,13 @@ function sidebar() {
   }
   h += '<h2 class="side-heading">Projects &amp; areas</h2>';
   const loose = V.projects(null);
-  for (const p of loose) h += projLink(p, 0);
+  for (const p of loose) h += projLink(p);
   for (const a of V.areas()) {
-    const collapsed = !(prefs().expandedAreas || []).includes(a.id);
-    h += `<div class="area-header"><a class="it area ${r.view === 'area' && r.id === a.id ? 'on' : ''}" href="#/area/${a.id}" data-drop="area:${a.id}"><span style="color:var(--sec)">${icon('box')}</span><span>${esc(a.title)}</span></a><button class="area-toggle" data-collapse-area="${esc(a.id)}" aria-label="${esc((collapsed ? 'Show projects in ' : 'Hide projects in ') + a.title)}" aria-expanded="${!collapsed}" aria-controls="area-projects-${esc(a.id)}"><span aria-hidden="true">${collapsed ? 'Show' : 'Hide'}</span></button></div>`;
+    // Projects and their progress are visible until the user collapses a group.
+    const collapsed = (prefs().collapsedAreas || []).includes(a.id);
+    h += `<div class="area-header"><a class="it area ${r.view === 'area' && r.id === a.id ? 'on' : ''}" href="#/area/${a.id}" data-drop="area:${a.id}"><span style="color:var(--sec)">${icon('area')}</span><span>${esc(a.title)}</span></a><button class="area-toggle" data-collapse-area="${esc(a.id)}" aria-label="${esc((collapsed ? 'Show projects in ' : 'Hide projects in ') + a.title)}" aria-expanded="${!collapsed}" aria-controls="area-projects-${esc(a.id)}">${icon('chev')}</button></div>`;
     h += `<div id="area-projects-${esc(a.id)}" class="area-projects" ${collapsed ? 'hidden' : ''}>`;
-    for (const p of V.projects(a.id)) h += projLink(p, 1);
+    for (const p of V.projects(a.id)) h += projLink(p);
     h += '</div>';
   }
   const s = syncState; const sc = !syncCfg().url ? 'off' : s.status === 'ok' ? 'ok' : s.status === 'error' ? 'err' : s.status === 'syncing' ? 'busy' : 'off';
@@ -152,9 +158,11 @@ function sidebar() {
   h += `</div><div class="foot"><button class="it" data-act="newlist">${icon('plus')}<span>New list</span></button><button class="syncdot ${sc}" data-act="syncnow" title="${esc(s.error || st)}"><i></i>${st}</button><a class="it" style="flex:none;width:auto" href="#/settings" title="Settings" aria-label="Settings">${icon('gear')}</a></div>`;
   return h + '</nav>';
 }
-function projLink(p, indent) {
+function projLink(p) {
   const pr = V.progress(p.id); const r = ui.route;
-  return `<a class="it proj ${r.view === 'project' && r.id === p.id ? 'on' : ''}" style="padding-left:${indent ? 16 : 8}px" href="#/project/${p.id}" data-drop="project:${p.id}">${pie(pr.frac)}<span>${esc(p.title)}</span></a>`;
+  const active = r.view === 'project' && r.id === p.id;
+  const progress = pr.total ? `${pr.done} of ${pr.total} tasks complete · ${Math.round(pr.frac * 100)}%` : 'No tasks yet';
+  return `<a class="it proj ${active ? 'on' : ''}" href="#/project/${p.id}" data-drop="project:${p.id}" title="${esc(progress)}" aria-label="${esc(p.title + ', ' + progress)}" ${active ? 'aria-current="page"' : ''}>${pie(pr.frac)}<span>${esc(p.title)}</span></a>`;
 }
 function topbar(title) {
   return `<div class="topbar hide-desk"><button class="iconbtn" data-act="nav" aria-label="Lists">${icon('menu')}</button><span class="sp"></span><button class="iconbtn" data-act="find" aria-label="Search">${icon('search')}</button><button class="iconbtn" data-act="undo" aria-label="Undo">${icon('undo')}</button></div>`;
@@ -180,7 +188,7 @@ export function row(t, { showProject = true, showStart = false, ctx = '' } = {})
   }
   if (t.parentId && get(t.parentId)) meta += `<span class="chip" title="Subtask of ${esc(get(t.parentId).title)}">↳ ${esc(get(t.parentId).title).slice(0, 24)}</span>`;
   if (showStart && t.start?.kind === 'date' && t.start.date > d) meta += `<span class="chip">starts ${fmtShort(t.start.date, d)}</span>`;
-  if (t.checklist?.length) meta += `<span class="chip" title="Checklist">${icon('list')}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`;
+  if (t.checklist?.length) meta += `<span class="chip" title="Checklist">${icon('list')}${t.checklist.filter(V.checklistDone).length}/${t.checklist.length}</span>`;
   if (t.note?.trim()) meta += `<span class="chip" title="Has a note">${icon('note')}</span>`;
   if (t.sources?.length) meta += `<span class="chip" title="Sources">${icon('link')}</span>`;
   if (t.repeat) meta += `<span class="chip" title="${esc(describeRepeat(t.repeat))}">${icon('repeat')}</span>`;
@@ -312,7 +320,7 @@ function anytimeView() {
   for (const t of ts) { const k = t.container?.type === 'inbox' ? 'inbox' : t.container.id; (groups.get(k) || groups.set(k, []).get(k)).push(t); }
   for (const [k, list] of groups) {
     const c = k === 'inbox' ? null : get(k);
-    const ttl = c ? (c.kind === 'project' ? `${pie(V.progress(c.id).frac)} ${esc(c.title)}` : `${icon('box')} ${esc(c.title)}`) : `${icon('inbox')} Scheduled from Inbox`;
+    const ttl = c ? (c.kind === 'project' ? `${pie(V.progress(c.id).frac)} ${esc(c.title)}` : `${icon('area')} ${esc(c.title)}`) : `${icon('inbox')} Scheduled from Inbox`;
     h += `<div class="sec">${c ? `<a href="#/${c.kind}/${c.id}" style="color:inherit;text-decoration:none">${ttl}</a>` : ttl}</div>` + listbox(list.sort((a, b) => (a.order || 0) - (b.order || 0)).map(t => row(t, { showProject: false, ctx: 'anytime' }).replace('<span class="meta">', V.inToday(t, d) ? `<span class="meta"><span class="chip" style="color:var(--c-today)" title="In Today">${icon('star')}</span>` : '<span class="meta">')).join(''), c?.title || 'Inbox');
   }
   return h;
@@ -353,7 +361,7 @@ function linkedText(text) {
 function projectNotes(p) {
   const editing = ui.editProjectNotes === p.id;
   const control = `<button class="note-control" data-act="projectnotes">${editing ? 'Done' : p.note ? 'Edit notes' : 'Add notes'}</button>`;
-  let content = '';
+  let content = '', details = '';
   if (editing) {
     content = `<textarea class="notes" data-key="pnote-${esc(p.id)}" data-pnote="${esc(p.id)}" aria-label="Project notes" placeholder="Add a project note or paste a link" rows="2">${esc(p.note || '')}</textarea>`;
   } else {
@@ -371,25 +379,28 @@ function projectNotes(p) {
         facts.push(`<div><dt>${esc(fact[1])}</dt><dd>${linkedText(fact[2])}</dd></div>`);
       } else paragraphs.push(`<p>${linkedText(line)}</p>`);
     }
-    content = paragraphs.join('') + (facts.length ? `<dl>${facts.join('')}</dl>` : '') +
-      (links.length ? `<div class="project-links" role="group" aria-label="Project links">${links.join('')}</div>` : '');
+    content = paragraphs.join('');
+    if (facts.length || links.length) details = `<details class="project-details" data-project="${esc(p.id)}" ${ui.projectDetails?.id === p.id && ui.projectDetails.open ? 'open' : ''}><summary>Details &amp; links</summary><div class="project-detail-content">${facts.length ? `<dl>${facts.join('')}</dl>` : ''}${links.length ? `<div class="project-links" role="group" aria-label="Project links">${links.join('')}</div>` : ''}</div></details>`;
   }
-  return `<section class="project-notes"><header><h2>Project notes</h2>${control}</header>${content}</section>`;
+  return `<section class="project-notes" aria-label="Project notes">${content}<div class="project-note-tools">${details}${control}</div></section>`;
 }
 
 function projectView(id) {
   const p = get(id); if (!p) return empty('warn', 'Project not found', 'It may have been deleted.');
   const pr = V.progress(id); const d = day();
   const btns = `<button class="iconbtn" data-act="projmenu" data-id="${id}" aria-label="Project options">${icon('more')}</button>`;
-  let h = `<h1 class="lt"><span style="color:var(--accent)">${pie(pr.frac)}</span><input class="ttl" data-key="ptitle-${id}" data-ptitle="${id}" value="${esc(p.title)}" aria-label="Project name" style="font-size:inherit;font-weight:inherit;flex:1;border:0;background:transparent;outline:none;min-width:0"><span class="hdrbtns">${btns}</span></h1>`;
-  h += `<div class="sub" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span class="project-kind">Project</span><span>${pr.total ? `${pr.done} of ${pr.total} done` : 'No tasks'}</span>${p.deadline ? `<span class="due ${V.deadlineLabel(p.deadline, d).cls}">${icon('flag')}Deadline ${fmtShort(p.deadline, d)}</span>` : ''}${p.areaId && get(p.areaId) ? `<a href="#/area/${p.areaId}" class="chip" style="color:var(--sec)">${icon('box')}${esc(get(p.areaId).title)}</a>` : ''}</div>`;
+  let h = `<h1 class="lt"><span style="color:var(--accent)">${pie(pr.frac)}</span><textarea class="ttl project-title" data-key="ptitle-${id}" data-ptitle="${id}" rows="1" aria-label="Project name">${esc(p.title)}</textarea><span class="hdrbtns">${btns}</span></h1>`;
   h += projectNotes(p);
-  const ts = V.projectTasks(id); const heads = p.headings || [];
+  h += `<div class="sub project-meta"><span>${pr.total ? `${pr.done} of ${pr.total} done` : 'No tasks'}</span>${p.deadline ? `<span class="due ${V.deadlineLabel(p.deadline, d).cls}">${icon('flag')}Due ${fmtShort(p.deadline, d)}</span>` : ''}${p.areaId && get(p.areaId) ? `<a href="#/area/${p.areaId}" class="chip">${icon('area')}${esc(get(p.areaId).title)}</a>` : ''}</div>`;
+  // Keep tasks from the retired section visible in the main project list.
+  const ts = V.projectTasks(id); const heads = (p.headings || []).filter(hd => !/^waiting for others$/i.test(hd.title.trim()));
   const noHead = ts.filter(t => !t.headingId || !heads.some(x => x.id === t.headingId));
   h += listbox(noHead.map(t => row(t, { showProject: false, showStart: true, ctx: 'project' })).join(''), p.title);
   for (const hd of heads) {
     const list = ts.filter(t => t.headingId === hd.id);
-    h += `<div class="sec dark project-heading" data-heading="${hd.id}">${esc(hd.title)}<span class="heading-count" aria-label="${list.length} tasks">${list.length}</span><span class="r"><button class="iconbtn" data-act="headmenu" data-id="${id}" data-h="${hd.id}" aria-label="Heading options">${icon('more')}</button></span></div>` + listbox(list.map(t => row(t, { showProject: false, showStart: true, ctx: 'project' })).join(''), hd.title);
+    // Keep freshly added headings visible so their task controls remain available.
+    if (!list.length && ui.revealHeadingId !== hd.id) continue;
+    h += `<div class="sec dark project-heading" data-heading="${hd.id}"><span class="project-heading-title">${esc(hd.title)}</span><span class="heading-count" aria-label="${list.length} tasks">${list.length}</span><span class="r"><button class="iconbtn" data-act="headmenu" data-id="${id}" data-h="${hd.id}" aria-label="Heading options">${icon('more')}</button></span></div>` + listbox(list.map(t => row(t, { showProject: false, showStart: true, ctx: 'project' })).join(''), hd.title);
   }
   if (!ts.length) h += '<button class="note-control project-add" data-act="new">+ Add a task</button>';
   const done = V.projectTasks(id, { includeDone: true }).filter(t => t.status !== 'open');
@@ -398,7 +409,7 @@ function projectView(id) {
 }
 function areaView(id) {
   const a = get(id); if (!a) return empty('warn', 'Area not found', '');
-  let h = `<h1 class="lt"><span style="color:var(--sec)">${icon('box')}</span><input class="ttl" data-key="atitle-${id}" data-atitle="${id}" value="${esc(a.title)}" aria-label="Area name" style="font-size:inherit;font-weight:inherit;flex:1;border:0;background:transparent;outline:none;min-width:0"><span class="hdrbtns"><button class="iconbtn" data-act="areamenu" data-id="${id}" aria-label="Area options">${icon('more')}</button></span></h1><div class="sub">Area · an ongoing responsibility</div>`;
+  let h = `<h1 class="lt"><span style="color:var(--sec)">${icon('area')}</span><input class="ttl" data-key="atitle-${id}" data-atitle="${id}" value="${esc(a.title)}" aria-label="Area name" style="font-size:inherit;font-weight:inherit;flex:1;border:0;background:transparent;outline:none;min-width:0"><span class="hdrbtns"><button class="iconbtn" data-act="areamenu" data-id="${id}" aria-label="Area options">${icon('more')}</button></span></h1><div class="sub">Area · an ongoing responsibility</div>`;
   const ps = V.projects(id);
   if (ps.length) h += `<div class="sec">Projects <span class="heading-count">${ps.length}</span></div><div class="project-grid">` + ps.map(p => {
     const pr = V.progress(p.id);
@@ -535,6 +546,7 @@ document.addEventListener('click', (e) => {
   if (el.closest('a.chip.proj')) return;
   const act = el.closest('[data-act]'); if (act && !act.disabled && commands[act.dataset.act] && !act.closest('.ed, .sheet, .dlg, .set')) { e.preventDefault(); commands[act.dataset.act](act); return; }
   if (el.closest('.ed, .sheet, .dlg, .set')) return; // handled by their own modules
+  if (el.closest('summary')) return; // allow native details toggles without rebuilding them
   const op = el.closest('[data-open]'); if (op) { openInline(op.dataset.open); return; }
   if (el.matches('[data-done]')) { e.stopPropagation(); doComplete([el.dataset.done], (e.altKey) ? 'cancelled' : 'completed'); el.checked = get(el.dataset.done)?.status !== 'open'; return; }
   const title = el.closest('[data-title]');
@@ -553,7 +565,7 @@ document.addEventListener('touchstart', (e) => { const r = e.target.closest('[da
 ['touchend', 'touchmove', 'touchcancel'].forEach(ev => document.addEventListener(ev, () => clearTimeout(lpTimer), { passive: true }));
 document.addEventListener('input', (e) => {
   const el = e.target;
-  if (el.dataset.ptitle) { mutate(null, el.dataset.ptitle, p => { p.title = el.value; }, { history: null, silent: true, undoable: false }); }
+  if (el.dataset.ptitle) { if (/[\r\n]/.test(el.value)) el.value = el.value.replace(/[\r\n]+/g, ' '); mutate(null, el.dataset.ptitle, p => { p.title = el.value; }, { history: null, silent: true, undoable: false }); autoGrow(); }
   if (el.dataset.atitle) { mutate(null, el.dataset.atitle, p => { p.title = el.value; }, { history: null, silent: true, undoable: false }); }
   if (el.dataset.pnote) { mutate(null, el.dataset.pnote, p => { p.note = el.value; }, { history: null, silent: true, undoable: false }); autoGrow(); }
 });
@@ -601,6 +613,7 @@ document.addEventListener('keydown', (e) => {
   const typing = e.target.matches('input:not([type=checkbox]), textarea, select, [contenteditable]');
   const mod = e.metaKey || e.ctrlKey; const k = e.key;
   if (document.querySelector('.scrim')) return; // dialogs handle their own keys
+  if (k === 'Enter' && !e.isComposing && e.target.dataset.ptitle) { e.preventDefault(); e.target.blur(); return; }
   if (k === 'Escape') {
     if (E.escape()) { e.preventDefault(); return; }
     if (ui.sheetId) { e.preventDefault(); closeSheet(); return; }
@@ -613,7 +626,7 @@ document.addEventListener('keydown', (e) => {
   if (typing || (e.target.closest('.project-notes, .project-add') && ['Enter', ' '].includes(k))) return;
   if (mod && k.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
   if (mod && k.toLowerCase() === 'k') { e.preventDefault(); doComplete(selection(), e.altKey ? 'cancelled' : 'completed'); return; }
-  if (mod && k === '/') { e.preventDefault(); document.body.classList.toggle('noside'); $('.side').style.display = document.body.classList.contains('noside') ? 'none' : ''; return; }
+  if (mod && k === '/') { e.preventDefault(); document.body.classList.toggle('noside'); $('.side').style.display = document.body.classList.contains('noside') ? 'none' : ''; autoGrow(); return; }
   if (mod && (k === 'ArrowUp' || k === 'ArrowDown') && ui.sel.length === 1) { e.preventDefault(); const v = visibleIds(); const i = v.indexOf(ui.sel[0]); const j = k === 'ArrowUp' ? i - 1 : i + 1; if (j < 0 || j >= v.length) return; const key = ui.route.view === 'today' ? 'todayOrder' : 'order'; if (k === 'ArrowUp') A.reorder(ui.sel[0], v[j - 1], v[j], key); else A.reorder(ui.sel[0], v[j], v[j + 1], key); focusRow(ui.sel[0]); return; }
   if (mod || e.altKey) return;
   if (ui.gPending) { ui.gPending = false; const m = { i: 'inbox', t: 'today', u: 'upcoming', a: 'anytime', s: 'someday', l: 'logbook' }[k.toLowerCase()]; if (m) { e.preventDefault(); go(m); } return; }

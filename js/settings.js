@@ -10,6 +10,7 @@ import { parseRoster, parseCsv } from './roster.js';
 import * as A from './actions.js';
 import { render, toast } from './app.js';
 import { wipe, getMeta, setMeta } from './db.js';
+import { checklistDone } from './views.js';
 
 const $ = (s) => document.querySelector(s);
 const status = { sync: null, ai: null, roster: null, models: null };
@@ -76,7 +77,7 @@ export function renderSettings() {
     <div class="rowf" style="margin-top:10px"><button class="btn ghost" data-a="signout" style="color:var(--red)">Remove all data from this device</button></div>
     <p class="hint" style="margin-top:6px">Removes tasks, keys and settings from this browser only. Your Google Sheet keeps everything.</p>
   </div>
-  <p class="hint" style="margin:24px 0">Tasks · v1.1.6 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
+  <p class="hint" style="margin:24px 0">Tasks · v1.1.7 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
 }
 function val(sel) { return $(sel)?.value?.trim() ?? ''; }
 document.addEventListener('change', async (e) => {
@@ -134,7 +135,7 @@ function download(name, text, type) { const u = URL.createObjectURL(new Blob([te
 function toMarkdown() {
   const out = []; const name = (t) => { const c = t.container || {}; return c.id ? (store.recs.get(c.id)?.title || '') : 'Inbox'; };
   for (const t of all('task').filter(t => !t.trashedAt)) {
-    out.push(`## ${t.status === 'open' ? '[ ]' : '[x]'} ${t.title}\n\n- List: ${name(t)}\n- Start: ${t.start?.date || t.start?.kind || ''}\n- Deadline: ${t.deadline || ''}\n- Tags: ${(t.tags || []).join(', ')}\n\n${t.note || ''}\n\n${(t.checklist || []).map(c => `- [${c.done ? 'x' : ' '}] ${c.text}`).join('\n')}\n${(t.sources || []).map(s => `- Source: ${s.title} ${s.url || ''}`).join('\n')}\n`);
+    out.push(`## ${t.status === 'open' ? '[ ]' : '[x]'} ${t.title}\n\n- List: ${name(t)}\n- Start: ${t.start?.date || t.start?.kind || ''}\n- Deadline: ${t.deadline || ''}\n- Tags: ${(t.tags || []).join(', ')}\n\n${t.note || ''}\n\n${(t.checklist || []).map(c => `- [${checklistDone(c) ? 'x' : ' '}] ${c.text}`).join('\n')}\n${(t.sources || []).map(s => `- Source: ${s.title} ${s.url || ''}`).join('\n')}\n`);
   }
   return `# Tasks export ${new Date().toISOString()}\n\n` + out.join('\n---\n\n');
 }

@@ -245,7 +245,7 @@ export function newListMenu() {
 export function projectMenu(id) {
   const p = get(id); const d = day();
   menu(p.title, [
-    { label: 'Add heading', icon: 'list', fn: () => prompt('Heading', '', v => v.trim() && mutate('Add heading', id, x => { x.headings = [...(x.headings || []), { id: uid('h'), title: v.trim() }]; })) },
+    { label: 'Add heading', icon: 'list', fn: () => prompt('Heading', '', v => { if (!v.trim()) return; const hid = uid('h'); ui.revealHeadingId = hid; mutate('Add heading', id, x => { x.headings = [...(x.headings || []), { id: hid, title: v.trim() }]; }); }) },
     { label: p.deadline ? `Deadline: ${fmtShort(p.deadline, d)}` : 'Set deadline…', icon: 'flag', fn: () => deadlineForProject(id) },
     { label: 'Move to area…', icon: 'box', fn: () => menu('Move to area', [{ label: 'No area', fn: () => mutate('Move project', id, x => { x.areaId = null; }) }, ...V.areas().map(a => ({ label: a.title, icon: 'box', fn: () => mutate('Move project', id, x => { x.areaId = a.id; }) }))]) },
     { label: p.start?.kind === 'someday' ? 'Make active' : 'Move to Someday', icon: 'box', fn: () => mutate('Project timing', id, x => { x.start = { kind: x.start?.kind === 'someday' ? 'anytime' : 'someday' }; }) },

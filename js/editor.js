@@ -42,7 +42,8 @@ function checklist(t, big) {
   let h = '';
   for (const c of t.checklist || []) {
     const src = c.sourceId ? (t.sources || []).find(s => s.id === c.sourceId) : null;
-    h += `<div class="ci ${c.done ? 'done' : ''} ${c.fresh ? 'fresh' : ''}" data-cid="${c.id}"><input type="checkbox" ${c.done ? 'checked' : ''} aria-label="${esc(c.text)}" data-ck="${c.id}"><input class="ct" data-key="ct-${c.id}" data-ctext="${c.id}" value="${esc(c.text)}" aria-label="Step">${src ? `<span class="src" title="${esc(c.quote || '')}">${icon('doc')}${esc(src.title || 'source')}</span>` : ''}${c.by === 'ai' ? `<span class="meta2" title="Suggested by AI, accepted by you">AI</span>` : ''}${c.promotedTo && get(c.promotedTo) ? `<button class="src" data-open="${c.promotedTo}">${icon('arrow')}task</button>` : ''}<button class="iconbtn x" data-ed="ckmenu" data-cid="${c.id}" aria-label="Step options">${icon('more')}</button></div>`;
+    const done = V.checklistDone(c);
+    h += `<div class="ci ${done ? 'done' : ''} ${c.fresh ? 'fresh' : ''}" data-cid="${c.id}"><input type="checkbox" ${done ? 'checked' : ''} aria-label="${esc(c.text)}" data-ck="${c.id}"><input class="ct" data-key="ct-${c.id}" data-ctext="${c.id}" value="${esc(c.text)}" aria-label="Step">${src ? `<span class="src" title="${esc(c.quote || '')}">${icon('doc')}${esc(src.title || 'source')}</span>` : ''}${c.by === 'ai' ? `<span class="meta2" title="Suggested by AI, accepted by you">AI</span>` : ''}${c.promotedTo && get(c.promotedTo) ? `<button class="src" data-open="${c.promotedTo}">${icon('arrow')}task</button>` : ''}<button class="iconbtn x" data-ed="ckmenu" data-cid="${c.id}" aria-label="Step options">${icon('more')}</button></div>`;
   }
   h += `<div class="ci add"><span style="width:14px"></span><input class="ct" data-key="newck-${t.id}" data-newck="${t.id}" placeholder="Add a step…" aria-label="Add a checklist step"></div>`;
   return `<div class="ck">${h}</div>`;
@@ -79,7 +80,7 @@ export function sheet(id) {
     ${askPanel(t, true)}
     <h3>Note</h3>
     <textarea class="notes" data-key="snote-${t.id}" data-note="${t.id}" placeholder="Context, instructions for AI, decisions, working notes…" aria-label="Note">${esc(t.note)}</textarea>
-    <h3>Checklist${(t.checklist || []).length ? ` <span class="meta2">${(t.checklist || []).filter(c => c.done).length}/${t.checklist.length}</span>` : ''}</h3>${checklist(t, true)}
+    <h3>Checklist${(t.checklist || []).length ? ` <span class="meta2">${(t.checklist || []).filter(V.checklistDone).length}/${t.checklist.length}</span>` : ''}</h3>${checklist(t, true)}
     ${sourcesBlock(t, true)}
     <h3>History</h3><div class="hist">${hist.map(h => `<div><time>${new Date(h.t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time><span>${esc(h.what)} <span class="meta2">· ${esc(h.who)}${h.device ? ' · ' + esc(h.device) : ''}</span></span></div>`).join('') || '<div class="hint">No history yet</div>'}</div>
     <div class="edtools">${tools(t)}</div></aside>`;

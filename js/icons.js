@@ -5,6 +5,7 @@ const P = {
  cal: '<rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.5 1.6v2.6M10.5 1.6v2.6"/>',
  layers: '<path d="M8 2l6 3-6 3-6-3z"/><path d="M2 8l6 3 6-3"/><path d="M2 11l6 3 6-3"/>',
  box: '<path d="M2 5h12v8.5H2z"/><path d="M1.5 2.5h13V5h-13z"/><path d="M6.5 8h3"/>',
+ area: '<path d="M8 1.5l6 3.25v6.5L8 14.5l-6-3.25v-6.5z"/><path d="M2 4.75L8 8l6-3.25M8 8v6.5"/>',
  book: '<rect x="2.5" y="2" width="11" height="12" rx="1.5"/><path d="M5.5 7.5l1.6 1.6 3.4-3.4"/>',
  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.2 4.5l.6 9h6.4l.6-9"/>',
  flag: '<path d="M3.5 14V2.5"/><path d="M3.5 3h8l-1.8 3 1.8 3h-8"/>',

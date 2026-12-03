@@ -4,6 +4,7 @@ import { uid } from './util.js';
 import { todayStr, zonedToUtc, addDays, daysBetween } from './tz.js';
 import { nextStart } from './repeat.js';
 import { prefs } from './state.js';
+import { checklistDone } from './views.js';
 export const today = () => todayStr(prefs().tz);
 const maxOrder = (k, filter) => Math.max(0, ...all('task').filter(filter || (() => true)).map(t => t[k] || 0));
 export function newTask(fields = {}, label = 'New task') {
@@ -62,7 +63,7 @@ export function complete(ids, status = 'completed') {
     const nid = `r_${series}_${ns.replace(/-/g, '')}`;
     if (get(nid)) continue;
     const off = t.deadline && t.start?.kind === 'date' ? daysBetween(t.start.date, t.deadline) : null;
-    nexts.push({ id: nid, kind: 'task', title: t.title, note: t.note, status: 'open', container: t.container, headingId: t.headingId || null, start: { kind: 'date', date: ns }, occurrence: t.repeat.mode === 'fixed' ? ns : undefined, deadline: off != null ? addDays(ns, off) : null, evening: false, tags: [...(t.tags || [])], checklist: (t.checklist || []).map(c => ({ ...c, id: uid('c'), done: false })), sources: t.sources || [], repeat: { ...t.repeat, series }, reminder: t.reminder ? computeReminder({ ...t.reminder, date: addDays(t.reminder.date, daysBetween(t.start?.date || day, ns)), emailed: undefined }) : null, history: [], order: t.order, todayOrder: t.todayOrder, createdAt: Date.now(), updatedAt: Date.now(), _dirty: true, _baseRev: 0 });
+    nexts.push({ id: nid, kind: 'task', title: t.title, note: t.note, status: 'open', container: t.container, headingId: t.headingId || null, start: { kind: 'date', date: ns }, occurrence: t.repeat.mode === 'fixed' ? ns : undefined, deadline: off != null ? addDays(ns, off) : null, evening: false, tags: [...(t.tags || [])], checklist: (t.checklist || []).map(({ promotedTo, ...c }) => ({ ...c, id: uid('c'), done: false })), sources: t.sources || [], repeat: { ...t.repeat, series }, reminder: t.reminder ? computeReminder({ ...t.reminder, date: addDays(t.reminder.date, daysBetween(t.start?.date || day, ns)), emailed: undefined }) : null, history: [], order: t.order, todayOrder: t.todayOrder, createdAt: Date.now(), updatedAt: Date.now(), _dirty: true, _baseRev: 0 });
   }
   const allIds = [...ids, ...nexts.map(n => n.id)];
   nexts.forEach(n => { const old = store.recs.get(n.id); store.recs.set(n.id, { ...n, deleted: true, _baseRev: old?._baseRev || 0, _base: old?._base }); created.push(n.id); }); // placeholder so undo can remove it
@@ -91,12 +92,21 @@ export function emptyTrash() { const ids = all().filter(r => r.trashedAt).map(r 
 export function autoPurge() { const cut = Date.now() - 30 * 864e5; const ids = all().filter(r => r.trashedAt && r.trashedAt < cut).map(r => r.id); if (ids.length) purge(ids); }
 // checklist
 export function addCheck(id, text, extra = {}, label = 'Add step') { const item = { id: uid('c'), text, done: false, ...extra }; mutate(label, id, t => { t.checklist = [...(t.checklist || []), item]; }, { history: extra.by === 'ai' ? `Added step from AI (accepted): “${text}”` : `Added step “${text}”` }); return item; }
-export function toggleCheck(id, cid) { return mutate('Tick step', id, t => { t.checklist = t.checklist.map(c => c.id === cid ? { ...c, done: !c.done } : c); }, { history: (t) => { const c = t.checklist.find(x => x.id === cid); return `${c.done ? 'Ticked' : 'Unticked'} “${c.text}”`; } }); }
+export function toggleCheck(id, cid) {
+  const c = get(id)?.checklist?.find(x => x.id === cid);
+  if (!c) return false;
+  const linked = c.promotedTo ? get(c.promotedTo) : null;
+  if (linked?.kind === 'task' && !linked.trashedAt) return checklistDone(c) ? reopen(linked.id) : complete(linked.id);
+  return mutate('Tick step', id, t => { t.checklist = t.checklist.map(c => c.id === cid ? { ...c, done: !c.done } : c); }, { history: (t) => { const c = t.checklist.find(x => x.id === cid); return `${c.done ? 'Ticked' : 'Unticked'} “${c.text}”`; } });
+}
 export function editCheck(id, cid, text) { return mutate('Edit step', id, t => { t.checklist = t.checklist.map(c => c.id === cid ? { ...c, text } : c); }, { history: 'Edited a step' }); }
 export function removeCheck(id, cid) { return mutate('Remove step', id, t => { t.checklist = t.checklist.filter(c => c.id !== cid); }); }
 export function promoteCheck(id, cid) {
-  const t = get(id); const c = t.checklist.find(x => x.id === cid); if (!c) return null;
-  const sub = newTask({ title: c.text, container: t.container, headingId: t.headingId || null, parentId: t.id, start: t.container?.type === 'inbox' ? { kind: 'none' } : { kind: 'anytime' } }, 'Promote step');
+  const t = get(id); const c = t?.checklist?.find(x => x.id === cid); if (!c) return null;
+  const linked = c.promotedTo ? get(c.promotedTo) : null;
+  if (linked?.kind === 'task') return linked;
+  const done = checklistDone(c);
+  const sub = newTask({ title: c.text, container: t.container, headingId: t.headingId || null, parentId: t.id, status: done ? 'completed' : 'open', completedAt: done ? Date.now() : null, start: t.container?.type === 'inbox' ? { kind: 'none' } : { kind: 'anytime' } }, 'Promote step');
   mutate(null, id, x => { x.checklist = x.checklist.map(y => y.id === cid ? { ...y, promotedTo: sub.id } : y); }, { history: `Promoted “${c.text}” to its own task`, undoable: false });
   return sub;
 }
