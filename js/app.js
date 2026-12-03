@@ -173,7 +173,11 @@ export function row(t, { showProject = true, showStart = false, ctx = '' } = {})
   const d = day(); const sel = ui.sel.includes(t.id);
   const done = t.status === 'completed', cancelled = t.status === 'cancelled';
   let meta = '';
-  if (showProject) { const n = V.containerName(t); if (n) meta += `<span class="chip proj">${esc(n)}</span>`; }
+  if (showProject) {
+    const n = V.containerName(t);
+    if (n && t.container?.type === 'project') meta += `<a class="chip proj" href="#/project/${esc(t.container.id)}" title="Open project">${icon('box')}${esc(n)}</a>`;
+    else if (n) meta += `<span class="chip">${esc(n)}</span>`;
+  }
   if (t.parentId && get(t.parentId)) meta += `<span class="chip" title="Subtask of ${esc(get(t.parentId).title)}">↳ ${esc(get(t.parentId).title).slice(0, 24)}</span>`;
   if (showStart && t.start?.kind === 'date' && t.start.date > d) meta += `<span class="chip">starts ${fmtShort(t.start.date, d)}</span>`;
   if (t.checklist?.length) meta += `<span class="chip" title="Checklist">${icon('list')}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`;
@@ -279,10 +283,14 @@ function upcomingView() {
   const map = new Map(near);
   for (let i = 1; i <= 14; i++) {
     const ds = addDays(d, i); const items = map.get(ds) || []; const ev = rosterEventsFor(ds);
-    h += `<div class="day" data-dropday="${ds}"><b>${+ds.slice(8)}</b>${i === 1 ? 'Tomorrow · ' : ''}${fmtLong(ds).split(' ')[0]}</div>`;
+    const date = new Date(ds + 'T12:00:00Z');
+    const month = date.toLocaleDateString('en', { month: 'short', timeZone: 'UTC' });
+    const weekday = date.toLocaleDateString('en', { weekday: 'long', timeZone: 'UTC' });
+    h += `<section class="agenda-day ${!items.length && !ev.length ? 'agenda-empty' : ''}" aria-label="${esc(fmtLong(ds))}" data-dropday="${ds}"><div class="day"><time datetime="${ds}" class="date-tile"><small>${month}</small><b>${+ds.slice(8)}</b></time><span>${i === 1 ? 'Tomorrow' : weekday}<small>${i === 1 ? weekday + ' · ' : ''}${fmtShort(ds, d)}</small></span><span class="day-count">${items.length ? items.length + (items.length === 1 ? ' item' : ' items') : ''}</span></div><div class="agenda-items">`;
     for (const e of ev) h += `<div class="event"><span class="tm">${e.start ? `${e.start}–${e.end || ''}${e.overnight ? ' +1' : ''}` : 'All day'}</span><span class="bar"></span><span>${esc(e.title)}</span><span class="src">Roster</span></div>`;
     h += upItems(items, d);
-    if (!items.length && !ev.length) h += '<div class="hint" style="padding:4px 0" data-dropday="' + ds + '">&nbsp;</div>';
+    if (!items.length && !ev.length) h += '<div class="agenda-free">No plans</div>';
+    h += '</div></section>';
   }
   const rest = [...near.filter(([ds]) => daysBetween(d, ds) > 14), ...later];
   const byMonth = new Map(); for (const [ds, items] of rest) { const k = ds.slice(0, 7); (byMonth.get(k) || byMonth.set(k, []).get(k)).push(...items.map(x => ({ ...x, ds }))); }
@@ -293,7 +301,7 @@ function upItems(items, d, withDate) {
   return items.map(x => {
     if (x.type === 'task') return row(x.t, { ctx: 'upcoming' }).replace('<span class="meta">', withDate ? `<span class="meta"><span class="chip">${fmtShort(x.ds, d)}</span>` : '<span class="meta">');
     if (x.type === 'deadline') return `<div class="row" data-row="${x.t.id}" data-ctx="upcoming" tabindex="-1"><span style="color:var(--red)">${icon('flag')}</span><span class="t" data-title="${x.t.id}" style="color:var(--red)">${esc(x.t.title)}</span><span class="meta"><span class="chip">Deadline${withDate ? ' · ' + fmtShort(x.ds, d) : ''}${x.t.start?.kind === 'date' && x.t.start.date <= d ? ' · in Today' : ''}</span></span></div>`;
-    return `<a class="row" href="#/project/${x.p.id}"><span style="color:var(--red)">${icon('flag')}</span><span class="t" style="color:var(--red)">${esc(x.p.title)}</span><span class="meta"><span class="chip">Project deadline${withDate ? ' · ' + fmtShort(x.ds, d) : ''}</span></span></a>`;
+    return `<a class="row project-deadline" href="#/project/${x.p.id}"><span style="color:var(--red)">${icon('flag')}</span><span class="t" style="color:var(--red)">${esc(x.p.title)}</span><span class="meta"><span class="chip">Project deadline${withDate ? ' · ' + fmtShort(x.ds, d) : ''}</span></span></a>`;
   }).join('');
 }
 function anytimeView() {
@@ -374,7 +382,7 @@ function projectView(id) {
   const pr = V.progress(id); const d = day();
   const btns = `<button class="iconbtn" data-act="projmenu" data-id="${id}" aria-label="Project options">${icon('more')}</button>`;
   let h = `<h1 class="lt"><span style="color:var(--accent)">${pie(pr.frac)}</span><input class="ttl" data-key="ptitle-${id}" data-ptitle="${id}" value="${esc(p.title)}" aria-label="Project name" style="font-size:inherit;font-weight:inherit;flex:1;border:0;background:transparent;outline:none;min-width:0"><span class="hdrbtns">${btns}</span></h1>`;
-  h += `<div class="sub" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span>${pr.total ? `${pr.done} of ${pr.total} done` : 'No tasks'}</span>${p.deadline ? `<span class="due ${V.deadlineLabel(p.deadline, d).cls}">${icon('flag')}Deadline ${fmtShort(p.deadline, d)}</span>` : ''}${p.areaId && get(p.areaId) ? `<a href="#/area/${p.areaId}" class="chip" style="color:var(--sec)">${icon('box')}${esc(get(p.areaId).title)}</a>` : ''}</div>`;
+  h += `<div class="sub" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span class="project-kind">Project</span><span>${pr.total ? `${pr.done} of ${pr.total} done` : 'No tasks'}</span>${p.deadline ? `<span class="due ${V.deadlineLabel(p.deadline, d).cls}">${icon('flag')}Deadline ${fmtShort(p.deadline, d)}</span>` : ''}${p.areaId && get(p.areaId) ? `<a href="#/area/${p.areaId}" class="chip" style="color:var(--sec)">${icon('box')}${esc(get(p.areaId).title)}</a>` : ''}</div>`;
   h += projectNotes(p);
   const ts = V.projectTasks(id); const heads = p.headings || [];
   const noHead = ts.filter(t => !t.headingId || !heads.some(x => x.id === t.headingId));
@@ -392,7 +400,10 @@ function areaView(id) {
   const a = get(id); if (!a) return empty('warn', 'Area not found', '');
   let h = `<h1 class="lt"><span style="color:var(--sec)">${icon('box')}</span><input class="ttl" data-key="atitle-${id}" data-atitle="${id}" value="${esc(a.title)}" aria-label="Area name" style="font-size:inherit;font-weight:inherit;flex:1;border:0;background:transparent;outline:none;min-width:0"><span class="hdrbtns"><button class="iconbtn" data-act="areamenu" data-id="${id}" aria-label="Area options">${icon('more')}</button></span></h1><div class="sub">Area · an ongoing responsibility</div>`;
   const ps = V.projects(id);
-  if (ps.length) h += `<div class="sec">Projects</div>` + ps.map(p => { const pr = V.progress(p.id); return `<a class="row" href="#/project/${p.id}" style="text-decoration:none;color:inherit"><span style="color:var(--accent)">${pie(pr.frac)}</span><span class="t" style="font-weight:650">${esc(p.title)}</span><span class="meta"><span class="chip">${pr.done} of ${pr.total}${p.deadline ? ' · due ' + fmtShort(p.deadline, day()) : ''}</span></span></a>`; }).join('');
+  if (ps.length) h += `<div class="sec">Projects <span class="heading-count">${ps.length}</span></div><div class="project-grid">` + ps.map(p => {
+    const pr = V.progress(p.id);
+    return `<a class="project-card" href="#/project/${esc(p.id)}"><div class="project-card-top"><span class="project-kind">${icon('box')}Project</span><span aria-hidden="true">↗</span></div><strong>${esc(p.title)}</strong><div class="project-progress">${pie(pr.frac)}<span class="project-kind">Project</span><span>${pr.total ? pr.done + ' of ' + pr.total + ' tasks complete' : 'No tasks yet'}</span></div><progress value="${pr.done}" max="${pr.total || 1}" aria-label="${esc(p.title)} progress"></progress>${p.deadline ? `<span class="due">${icon('flag')}Due ${fmtShort(p.deadline, day())}</span>` : ''}</a>`;
+  }).join('') + '</div>';
   const ts = V.areaTasks(id);
   h += `<div class="sec">Tasks</div>` + (ts.length ? listbox(ts.map(t => row(t, { showProject: false, showStart: true, ctx: 'area' })).join(''), a.title) : '<div class="hint" style="padding:6px 0">No loose tasks</div>');
   return h;
@@ -521,6 +532,7 @@ export const commands = {
 // ---------------- events ----------------
 document.addEventListener('click', (e) => {
   const el = e.target;
+  if (el.closest('a.chip.proj')) return;
   const act = el.closest('[data-act]'); if (act && !act.disabled && commands[act.dataset.act] && !act.closest('.ed, .sheet, .dlg, .set')) { e.preventDefault(); commands[act.dataset.act](act); return; }
   if (el.closest('.ed, .sheet, .dlg, .set')) return; // handled by their own modules
   const op = el.closest('[data-open]'); if (op) { openInline(op.dataset.open); return; }

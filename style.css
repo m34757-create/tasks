@@ -308,3 +308,37 @@ h1.lt { flex-wrap:wrap; overflow-wrap:anywhere; }
 .project-heading { padding:4px 0; min-height:38px; }
 .heading-count { color:var(--sec); font-weight:400; font-variant-numeric:tabular-nums; }
 .project-add { margin-top:12px; }
+
+.project-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr)); gap:12px; margin:12px 0 24px; }
+.project-card { display:flex; flex-direction:column; gap:12px; color:var(--text); text-decoration:none; background:var(--card); border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:12px; padding:16px; }
+.project-card:hover { border-color:var(--accent); background:var(--sel); }
+.project-card-top { display:flex; justify-content:space-between; color:var(--accent); }
+.project-kind { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--accent); font-weight:650; }
+.project-card strong { font-size:16px; line-height:1.4; overflow-wrap:anywhere; }
+.project-progress { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--sec); }
+.project-card progress { width:100%; height:5px; border:0; border-radius:4px; overflow:hidden; background:var(--line2); accent-color:var(--accent); }
+.project-card progress::-webkit-progress-bar { background:var(--line2); }
+.project-card progress::-webkit-progress-value { background:var(--accent); }
+.chip.proj { background:var(--sel); border:1px solid var(--line); border-radius:5px; padding:2px 6px; color:var(--accent); text-decoration:none; }
+.chip.proj:hover { text-decoration:underline; }
+.agenda-day { margin:14px 0; border:1px solid var(--line); border-radius:12px; background:var(--card); overflow:hidden; }
+.agenda-day .day { padding:12px 14px; margin:0; gap:12px; align-items:center; border-bottom:1px solid var(--line2); background:color-mix(in srgb,var(--accent) 7%,var(--card)); }
+.date-tile { display:flex; flex-direction:column; align-items:center; min-width:44px; background:var(--sel); color:var(--accent); border-radius:7px; padding:3px 6px; font-variant-numeric:tabular-nums; }
+.date-tile small { font-size:10px; text-transform:uppercase; letter-spacing:.06em; }
+.agenda-day .date-tile b { width:auto; font-size:23px; line-height:1.15; }
+.day > span > small { display:block; color:var(--sec); font-size:12px; font-weight:400; margin-top:2px; }
+.day-count { margin-left:auto; color:var(--sec); font-size:12px; font-weight:400; }
+.agenda-items { padding:4px 12px; }
+.agenda-items .row { margin:0; min-height:44px; }
+.agenda-items .row .t { min-width:30%; }
+.agenda-items .event { padding:6px 8px; }
+.agenda-free { font-size:12px; color:var(--sec); padding:5px 8px; }
+.agenda-empty .day { border-bottom:0; }
+.agenda-empty .agenda-items { display:none; }
+.project-deadline { color:var(--red); background:var(--redbg); border-radius:7px; text-decoration:none; border-left:3px solid var(--red); }
+@media(max-width:820px) {
+  .agenda-items .row { flex-wrap:wrap; padding-block:10px; gap:8px; }
+  .agenda-items .row .t { flex:1; }
+  .agenda-items .row .meta { width:100%; padding-left:28px; justify-content:flex-start; flex-wrap:wrap; }
+  .agenda-items .row .meta .chip.proj { display:inline-flex; max-width:100%; }
+}
