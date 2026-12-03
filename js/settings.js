@@ -34,7 +34,7 @@ export function renderSettings() {
     <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--text)"><input type="checkbox" data-a="emailrem" ${p.emailReminders ? 'checked' : ''} ${s.url ? '' : 'disabled'}> Email me reminders (works even when the app is closed)</label>
   </div>
   <h2>AI</h2>
-  <p>To use GPT for task suggestions, daily plans and inbox triage, connect your Google script above, select OpenAI, save your OpenAI API key and choose <b>Test AI</b>. API usage is billed separately from ChatGPT subscriptions. With a ChatGPT subscription alone, use <b>Copy for ChatGPT</b> and <b>Paste ChatGPT’s reply</b> in a task. Don’t put patient-identifiable information in notes you send to AI.</p>
+  <p><b>Ask AI</b> can add, edit, move, complete, and remove tasks using the provider and model selected below. Your requests apply directly, with Undo for each change. It also powers task suggestions, daily plans, and inbox triage. Choose <b>Test AI</b> to check your connection. API usage is billed separately from ChatGPT subscriptions. With a ChatGPT subscription alone, use <b>Copy for ChatGPT</b> and <b>Paste ChatGPT’s reply</b> in a task. Don’t put patient-identifiable information in notes you send to AI.</p>
   <div class="card">
     <label>Provider</label><select class="field" data-ai="provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${a.provider === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
     ${a.provider !== 'demo' ? `
@@ -77,7 +77,7 @@ export function renderSettings() {
     <div class="rowf" style="margin-top:10px"><button class="btn ghost" data-a="signout" style="color:var(--red)">Remove all data from this device</button></div>
     <p class="hint" style="margin-top:6px">Removes tasks, keys and settings from this browser only. Your Google Sheet keeps everything.</p>
   </div>
-  <p class="hint" style="margin:24px 0">Tasks · v1.1.8 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
+  <p class="hint" style="margin:24px 0">Tasks · v1.2.0 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
 }
 function val(sel) { return $(sel)?.value?.trim() ?? ''; }
 document.addEventListener('change', async (e) => {

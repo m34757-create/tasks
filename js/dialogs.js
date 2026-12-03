@@ -319,6 +319,6 @@ export function sourceDialog(id) {
   };
 }
 export function help() {
-  const rows = [['N / Space', 'New task'], ['Q', 'Quick Entry'], ['/ or F', 'Quick Find'], ['↑ ↓ (⇧ to extend)', 'Select'], ['Return', 'Open'], ['Esc', 'Close'], ['⌘/Ctrl+Return', 'Save and close'], ['X or ⌘/Ctrl+K', 'Complete'], ['S · D · M · #', 'When · Deadline · Move · Tags'], ['T · E · R · O', 'Today · Evening · Anytime · Someday'], ['[ ]', 'Start date −1 / +1 day'], ['⌘/Ctrl+↑↓', 'Reorder'], ['A', 'Ask AI about the selected task'], ['G then I/T/U/A/S/L', 'Go to a list'], ['⌘/Ctrl+Z', 'Undo'], ['Delete', 'Move to Trash']];
+  const rows = [['N / Space', 'New task'], ['Q', 'Quick Entry'], ['/ or F', 'Quick Find'], ['↑ ↓ (⇧ to extend)', 'Select'], ['Return', 'Open'], ['Esc', 'Close'], ['⌘/Ctrl+Return', 'Save and close'], ['X or ⌘/Ctrl+K', 'Complete'], ['S · D · M · #', 'When · Deadline · Move · Tags'], ['T · E · R · O', 'Today · Evening · Anytime · Someday'], ['[ ]', 'Start date −1 / +1 day'], ['⌘/Ctrl+↑↓', 'Reorder'], ['A', 'Ask AI about the selected task'], ['Shift+A', 'Add, edit, or remove tasks with AI'], ['G then I/T/U/A/S/L', 'Go to a list'], ['⌘/Ctrl+Z', 'Undo'], ['Delete', 'Move to Trash']];
   dialog(`<h4>Keyboard shortcuts</h4>${rows.map(r => `<div class="opt" style="cursor:default"><span class="kbd">${r[0]}</span><span class="k" style="color:var(--text);font-size:13px">${r[1]}</span></div>`).join('')}`, { label: 'Shortcuts' });
 }

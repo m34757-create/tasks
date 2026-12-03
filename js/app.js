@@ -12,6 +12,7 @@ import * as D from './dialogs.js';
 import * as E from './editor.js';
 import { renderSettings, refreshRoster } from './settings.js';
 import { aiCfg, planDay, triage } from './ai.js';
+import { openTaskAssistant } from './ai-assistant.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -168,7 +169,7 @@ function topbar(title) {
   return `<div class="topbar hide-desk"><button class="iconbtn" data-act="nav" aria-label="Lists">${icon('menu')}</button><span class="sp"></span><button class="iconbtn" data-act="find" aria-label="Search">${icon('search')}</button><button class="iconbtn" data-act="undo" aria-label="Undo">${icon('undo')}</button></div>`;
 }
 function toolbar() {
-  return `<div class="tb" role="toolbar" aria-label="Commands"><button data-act="new">${icon('plus')}New</button><button data-act="when">${icon('cal')}When</button><button data-act="move">${icon('arrow')}Move</button><button data-act="find">${icon('search')}Find</button></div><button class="fab" data-act="quick" aria-label="New task">${icon('plus')}</button>`;
+  return `<div class="tb" role="toolbar" aria-label="Commands"><button data-act="new">${icon('plus')}New</button><button data-act="when">${icon('cal')}When</button><button data-act="move">${icon('arrow')}Move</button><button data-act="find">${icon('search')}Find</button><button class="assistant-launch" data-act="askai" title="Manage tasks with AI (Shift+A)" aria-haspopup="dialog">${icon('ask')}Ask AI</button></div><button class="assistant-fab" data-act="askai" aria-haspopup="dialog">${icon('ask')}Ask AI</button><button class="fab" data-act="quick" aria-label="New task">${icon('plus')}</button>`;
 }
 function bulkbar() {
   if (ui.sel.length < 2) return '';
@@ -552,6 +553,7 @@ async function doTriage() {
 }
 export const commands = {
   nav: () => document.body.classList.toggle('navopen'),
+  askai: () => { E.commitEdits(); closeInline(false); openTaskAssistant(); },
   new: () => newTaskHere(), quick: () => D.quickEntry(), find: () => D.quickFind(),
   when: () => { const s = selection(); if (s.length) D.whenPicker(s); else toast('Select a task first'); },
   deadline: () => { const s = selection(); if (s.length) D.deadlinePicker(s); },
@@ -662,6 +664,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (mod && k === 'Enter' && (ui.openId || ui.sheetId)) { e.preventDefault(); ui.sheetId ? closeSheet() : closeInline(); return; }
   if (typing || (e.target.closest('button, a, summary') && ['Enter', ' '].includes(k))) return;
+  if (!mod && !e.altKey && e.shiftKey && k.toLowerCase() === 'a') { e.preventDefault(); commands.askai(); return; }
   if (mod && k.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
   if (mod && k.toLowerCase() === 'k') { e.preventDefault(); doComplete(selection(), e.altKey ? 'cancelled' : 'completed'); return; }
   if (mod && k === '/') { e.preventDefault(); document.body.classList.toggle('noside'); $('.side').style.display = document.body.classList.contains('noside') ? 'none' : ''; autoGrow(); return; }
