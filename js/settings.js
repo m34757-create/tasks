@@ -76,7 +76,7 @@ export function renderSettings() {
     <div class="rowf" style="margin-top:10px"><button class="btn ghost" data-a="signout" style="color:var(--red)">Remove all data from this device</button></div>
     <p class="hint" style="margin-top:6px">Removes tasks, keys and settings from this browser only. Your Google Sheet keeps everything.</p>
   </div>
-  <p class="hint" style="margin:24px 0">Tasks · personal edition · v1.0 · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
+  <p class="hint" style="margin:24px 0">Tasks · v1.1.5 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
 }
 function val(sel) { return $(sel)?.value?.trim() ?? ''; }
 document.addEventListener('change', async (e) => {
@@ -115,6 +115,18 @@ document.addEventListener('click', async (e) => {
   if (a === 'saveroster') { setRosterCfg({ sheetUrl: val('[data-r="sheetUrl"]'), tab: val('[data-r="tab"]'), name: val('[data-r="name"]'), codes: val('[data-r="codes"]'), layout: val('[data-r="layout"]') || 'auto' }); await refreshRoster(true); }
   if (a === 'export') download(`tasks-${todayStr(prefs().tz)}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), records: [...store.recs.values()].filter(r => !r.deleted).map(r => { const o = { ...r }; delete o._base; delete o._dirty; delete o._baseRev; return o; }) }, null, 1), 'application/json');
   if (a === 'exportmd') download(`tasks-${todayStr(prefs().tz)}.md`, toMarkdown(), 'text/markdown');
+  if (a === 'updateapp') {
+    b.disabled = true;
+    try {
+      const { commitEdits } = await import('./editor.js');
+      commitEdits();
+      const { flush } = await import('./store.js');
+      await flush();
+      const reg = await navigator.serviceWorker?.getRegistration();
+      if (reg) await reg.update();
+      location.reload();
+    } catch (err) { b.disabled = false; toast(err.message); }
+  }
   if (a === 'signout') { const { confirm } = await import('./dialogs.js'); confirm('Remove all data from this device?', 'Tasks, settings, AI keys stored on this device and the sync secret are removed from this browser. Unsynced changes will be lost. Your Google Sheet is not affected.', 'Remove', async () => { await wipe(); localStorage.clear(); if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k); location.replace(location.pathname); }); }
   if (a === 'help') { const { help } = await import('./dialogs.js'); help(); }
 });

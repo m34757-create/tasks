@@ -700,7 +700,11 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tick(); sync(); refreshRoster(false); } else { E.commitEdits(); flush(); } });
   addEventListener('online', () => sync()); addEventListener('offline', () => { syncState.status = 'offline'; render(); });
   addEventListener('pagehide', () => { E.commitEdits(); flush(); });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    const checkUpdate = () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); };
+    document.addEventListener('visibilitychange', checkUpdate);
+    checkUpdate();
+  }).catch(() => {});
   matchMedia('(max-width: 820px)').addEventListener('change', () => { ui.openId = null; render(true); });
 }
 boot();
