@@ -23,9 +23,11 @@ export function setAiCfg(c) { localStorage.setItem('ai', JSON.stringify(c)); }
 function build(c, { system, user, json = true }) {
   const p = c.provider, model = c.model;
   if (p === 'openai' && model === PROVIDERS.openai.defaultModel) {
+    // Responses validates JSON mode against input, separately from instructions.
+    const input = json ? `${user}\n\nReturn a JSON object.` : user;
     return {
       url: PROVIDERS.openai.base + '/responses', method: 'POST', headers: { 'content-type': 'application/json' },
-      body: { model, instructions: system, input: user, store: false, ...(json ? { text: { format: { type: 'json_object' } } } : {}) },
+      body: { model, instructions: system, input, store: false, ...(json ? { text: { format: { type: 'json_object' } } } : {}) },
     };
   }
   if (p === 'gemini') return { url: `${PROVIDERS.gemini.base}/models/${encodeURIComponent(model)}:generateContent`, method: 'POST', headers: { 'content-type': 'application/json' },
