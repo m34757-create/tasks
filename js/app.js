@@ -1,0 +1,575 @@
+// Tasks — main UI. Plain ES modules, no build step, no dependencies.
+import { store, init, get, all, on, undo, notify, flush, mutate } from './store.js';
+import * as V from './views.js';
+import * as A from './actions.js';
+import { ui, prefs, setPrefs, rosterCfg, rosterCache } from './state.js';
+import { icon, pie } from './icons.js';
+import { esc, debounce } from './util.js';
+import { todayStr, fmtShort, fmtLong, addDays, deviceTz, fmtTime, daysBetween } from './tz.js';
+import { sync, syncState, onSync, cfg as syncCfg } from './sync.js';
+import { describe as describeRepeat } from './repeat.js';
+import * as D from './dialogs.js';
+import * as E from './editor.js';
+import { renderSettings, refreshRoster } from './settings.js';
+import { aiCfg, planDay, triage } from './ai.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const day = () => todayStr(prefs().tz);
+export const isPhone = () => matchMedia('(max-width: 820px)').matches;
+const COLORS = { inbox: 'var(--c-inbox)', today: 'var(--c-today)', upcoming: 'var(--c-upc)', anytime: 'var(--c-any)', someday: 'var(--c-some)', logbook: 'var(--c-log)', trash: 'var(--c-trash)' };
+const LISTS = [['inbox', 'inbox', 'Inbox'], ['today', 'star', 'Today'], ['upcoming', 'cal', 'Upcoming'], ['anytime', 'layers', 'Anytime'], ['someday', 'box', 'Someday'], ['logbook', 'book', 'Logbook'], ['trash', 'trash', 'Trash']];
+
+// ---------------- routing ----------------
+export function go(view, id = null, { replace = false } = {}) {
+  const h = '#/' + view + (id ? '/' + id : '');
+  if (location.hash !== h) { replace ? history.replaceState(null, '', h) : history.pushState(null, '', h); }
+  readRoute();
+}
+function readRoute() {
+  const [, view = 'today', id = null] = (location.hash || '#/today').split('/');
+  const prevSheet = ui.sheetId;
+  if (view === 't' && id) {
+    const t = get(id) || store.recs.get(id);
+    ui.sheetId = id; ui.sel = [id]; ui.anchor = id;
+    if (ui.route.view === 't' || !ui.route.view) ui.route = { view: t && t.container?.type === 'project' ? 'project' : 'today', id: t?.container?.type === 'project' ? t.container.id : null };
+  } else { ui.route = { view, id }; ui.sheetId = null; if (prevSheet) ui.sel = [prevSheet]; }
+  ui.openId = null; V.keep.clear(); document.body.classList.remove('navopen');
+  render(true);
+  if (!ui.sheetId) { const r = $('.list'); if (r) r.scrollTop = 0; }
+}
+addEventListener('popstate', readRoute);
+addEventListener('hashchange', readRoute);
+export function openSheet(id) { E.closeAsk(ui.openId); ui.openId = null; go('t', id); }
+export function closeSheet() {
+  const id = ui.sheetId; if (!id) return;
+  const v = ui.route.view;
+  go(v === 't' ? 'today' : v, ui.route.id, { replace: true });
+  ui.sel = [id]; ui.anchor = id; render(); focusRow(id);
+}
+
+// ---------------- render ----------------
+let holdTimer = null;
+const editing = () => { const a = document.activeElement; return a && a.matches && a.matches('.notes, .ttl, .ct, .askrow input, .dlg input:not([type=checkbox]), .dlg textarea, .set input:not([type=checkbox]):not([type=file]), .set textarea, [data-paste]'); };
+export function render(force = false) {
+  // Don't rebuild the DOM under the user's fingers; re-render when they pause.
+  if (!force && editing() && !ui.renderNow) { clearTimeout(holdTimer); holdTimer = setTimeout(() => render(), 1200); return; }
+  ui.renderNow = false;
+  const app = $('#app'); const scroll = $('.list')?.scrollTop || 0; const sheetScroll = $('.sheet')?.scrollTop || 0;
+  const active = document.activeElement; const activeKey = active?.dataset?.key;
+  document.documentElement.dataset.theme = prefs().theme === 'auto' ? '' : prefs().theme;
+  app.innerHTML = sidebar() + `<main class="main">${mainView()}${ui.sheetId ? E.sheet(ui.sheetId) : ''}${toolbar()}${bulkbar()}</main>`;
+  const l = $('.list'); if (l) l.scrollTop = scroll; const sh = $('.sheet'); if (sh) sh.scrollTop = sheetScroll;
+  if (activeKey) { const el = $(`[data-key="${CSS.escape(activeKey)}"]`); if (el) el.focus({ preventScroll: true }); }
+  E.afterRender(); autoGrow();
+}
+export function autoGrow() { $$('textarea.notes, textarea.ttl').forEach(t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }); }
+function countBadges() {
+  const d = day(); const td = V.today(d); return { inbox: V.inbox().length, today: td.day.length + td.evening.length, overdue: V.overdueCount(d) };
+}
+function sidebar() {
+  const c = countBadges(); const r = ui.route;
+  let h = '<nav class="side" aria-label="Lists">';
+  for (const [k, ic, lab] of LISTS) {
+    const on = r.view === k && !ui.sheetId ? 'on' : (r.view === k ? 'on' : '');
+    let n = '';
+    if (k === 'inbox' && c.inbox) n = `<span class="n">${c.inbox}</span>`;
+    if (k === 'today') n = (c.overdue ? `<span class="badge" title="${c.overdue} overdue">${c.overdue}</span>` : '') + (c.today ? `<span class="n">${c.today}</span>` : '');
+    h += `<a class="it ${on}" href="#/${k}" data-drop="${k}" style="--ic:${COLORS[k]}"><span style="color:${COLORS[k]}">${icon(ic)}</span><span>${lab}</span>${n}</a>`;
+    if (k === 'inbox' || k === 'someday') h += '<div class="gap" style="height:8px"></div>';
+  }
+  h += '<div class="gap"></div>';
+  const loose = V.projects(null);
+  for (const p of loose) h += projLink(p, 0);
+  for (const a of V.areas()) {
+    h += `<a class="it area ${r.view === 'area' && r.id === a.id ? 'on' : ''}" href="#/area/${a.id}" data-drop="area:${a.id}"><span style="color:var(--sec)">${icon('box')}</span><span>${esc(a.title)}</span></a>`;
+    for (const p of V.projects(a.id)) h += projLink(p, 1);
+  }
+  const s = syncState; const sc = !syncCfg().url ? 'off' : s.status === 'ok' ? 'ok' : s.status === 'error' ? 'err' : s.status === 'syncing' ? 'busy' : 'off';
+  const st = !syncCfg().url ? 'Not syncing' : s.status === 'ok' ? 'Synced' : s.status === 'syncing' ? 'Syncing…' : s.status === 'offline' ? 'Offline' : s.status === 'error' ? 'Sync error' : 'Sync';
+  h += `<div class="foot"><button class="it" data-act="newlist">${icon('plus')}<span>New list</span></button><button class="syncdot ${sc}" data-act="syncnow" title="${esc(s.error || st)}"><i></i>${st}</button><a class="it" style="flex:none;width:auto" href="#/settings" title="Settings" aria-label="Settings">${icon('gear')}</a></div>`;
+  return h + '</nav>';
+}
+function projLink(p, indent) {
+  const pr = V.progress(p.id); const r = ui.route;
+  return `<a class="it proj ${r.view === 'project' && r.id === p.id ? 'on' : ''}" style="padding-left:${indent ? 16 : 8}px" href="#/project/${p.id}" data-drop="project:${p.id}">${pie(pr.frac)}<span>${esc(p.title)}</span></a>`;
+}
+function topbar(title) {
+  return `<div class="topbar hide-desk"><button class="iconbtn" data-act="nav" aria-label="Lists">${icon('menu')}</button><span class="sp"></span><button class="iconbtn" data-act="find" aria-label="Search">${icon('search')}</button><button class="iconbtn" data-act="undo" aria-label="Undo">${icon('undo')}</button></div>`;
+}
+function toolbar() {
+  return `<div class="tb" role="toolbar" aria-label="Commands"><button data-act="new">${icon('plus')}New</button><button data-act="when">${icon('cal')}When</button><button data-act="move">${icon('arrow')}Move</button><button data-act="find">${icon('search')}Find</button></div><button class="fab" data-act="quick" aria-label="New task">${icon('plus')}</button>`;
+}
+function bulkbar() {
+  if (ui.sel.length < 2) return '';
+  return `<div class="bulkbar" role="toolbar" aria-label="${ui.sel.length} selected"><button disabled style="font-weight:700">${ui.sel.length} selected</button><button data-act="when">${icon('cal')}When</button><button data-act="deadline">${icon('flag')}Deadline</button><button data-act="move">${icon('arrow')}Move</button><button data-act="tags">${icon('tag')}Tag</button><button data-act="complete">${icon('check')}Complete</button><button data-act="trash">${icon('trash')}Delete</button><button data-act="clearsel">${icon('x')}</button></div>`;
+}
+
+// ---------------- rows ----------------
+export function row(t, { showProject = true, showStart = false, ctx = '' } = {}) {
+  if (ui.openId === t.id && !isPhone()) return E.inline(t);
+  const d = day(); const sel = ui.sel.includes(t.id);
+  const done = t.status === 'completed', cancelled = t.status === 'cancelled';
+  let meta = '';
+  if (showProject) { const n = V.containerName(t); if (n) meta += `<span class="chip proj">${esc(n)}</span>`; }
+  if (t.parentId && get(t.parentId)) meta += `<span class="chip" title="Subtask of ${esc(get(t.parentId).title)}">↳ ${esc(get(t.parentId).title).slice(0, 24)}</span>`;
+  if (showStart && t.start?.kind === 'date' && t.start.date > d) meta += `<span class="chip">starts ${fmtShort(t.start.date, d)}</span>`;
+  if (t.checklist?.length) meta += `<span class="chip" title="Checklist">${icon('list')}${t.checklist.filter(c => c.done).length}/${t.checklist.length}</span>`;
+  if (t.note?.trim()) meta += `<span class="chip" title="Has a note">${icon('note')}</span>`;
+  if (t.sources?.length) meta += `<span class="chip" title="Sources">${icon('link')}</span>`;
+  if (t.repeat) meta += `<span class="chip" title="${esc(describeRepeat(t.repeat))}">${icon('repeat')}</span>`;
+  if (t.reminder && t.status === 'open') meta += `<span class="chip" title="Reminder">${icon('clock')}${esc(t.reminder.time)}</span>`;
+  (t.tags || []).slice(0, 2).forEach(g => meta += `<span class="tagp hide-phone">${esc(g)}</span>`);
+  if (t.deadline && t.status === 'open') { const L = V.deadlineLabel(t.deadline, d); meta += `<span class="due ${L.cls}">${icon('flag')}${L.text || fmtShort(t.deadline, d)}</span>`; }
+  if (done || cancelled) meta += `<span class="chip">${cancelled ? 'Cancelled' : 'Done'} ${t.completedAt ? fmtShort(todayStr(prefs().tz, t.completedAt), d) : ''}</span>`;
+  const some = t.start?.kind === 'someday' ? 'some' : '';
+  return `<div class="row ${sel ? 'sel' : ''} ${done ? 'done' : ''} ${cancelled ? 'cancelled' : ''}" role="option" aria-selected="${sel}" tabindex="${sel || (!ui.sel.length && 0) ? 0 : -1}" data-row="${t.id}" data-ctx="${ctx}" draggable="${!isPhone()}">
+    <input type="checkbox" class="cb ${cancelled ? 'cancel' : ''} ${some}" aria-label="Complete ${esc(t.title || 'task')}" data-done="${t.id}" ${done || cancelled ? 'checked' : ''} tabindex="-1">
+    <span class="t" data-title="${t.id}">${esc(t.title) || '<span style="color:var(--ter)">New task</span>'}</span><span class="meta">${meta}</span></div>`;
+}
+const listbox = (inner, label) => `<div role="listbox" aria-label="${esc(label)}" aria-multiselectable="true">${inner}</div>`;
+const empty = (ic, title, text) => `<div class="empty">${icon(ic)}<b>${title}</b><div class="hint">${text}</div></div>`;
+
+// ---------------- views ----------------
+function mainView() {
+  const r = ui.route; let body = '';
+  switch (r.view) {
+    case 'inbox': body = inboxView(); break;
+    case 'upcoming': body = upcomingView(); break;
+    case 'anytime': body = anytimeView(); break;
+    case 'someday': body = simpleView('someday', 'box', 'Someday', 'Out of sight until you choose it. Dashed boxes mean “not committed”.', V.someday()); break;
+    case 'logbook': body = logbookView(); break;
+    case 'trash': body = trashView(); break;
+    case 'project': body = projectView(r.id); break;
+    case 'area': body = areaView(r.id); break;
+    case 'settings': return `<div class="list">${topbar()}<div class="inner set">${renderSettings()}</div></div>`;
+    case 'search': body = searchView(r.id ? decodeURIComponent(r.id) : ''); break;
+    default: body = todayView();
+  }
+  return `<div class="list" data-view="${r.view}">${topbar()}<div class="inner">${body}</div></div>`;
+}
+function head(ic, color, title, sub, btns = '') { return `<h1 class="lt"><span style="color:${color}">${icon(ic)}</span>${esc(title)}<span class="hdrbtns">${btns}</span></h1>${sub ? `<div class="sub">${sub}</div>` : ''}`; }
+function rosterEventsFor(dateStr) {
+  const c = rosterCache(); if (!c?.events) return [];
+  return c.events.filter(e => e.date === dateStr || (e.overnight && addDays(e.date, 1) === dateStr && false));
+}
+function eventsBlock(dateStr) {
+  const ev = rosterEventsFor(dateStr); const c = rosterCache(); const rc = rosterCfg();
+  if (!rc.sheetUrl && !rc.csvUrl) return '';
+  const age = c?.fetchedAt ? Math.round((Date.now() - c.fetchedAt) / 36e5) : null;
+  const stale = age != null && age >= 24;
+  let h = `<div class="events" aria-label="Roster (read-only)"><div class="h">${icon('cal')}Roster · read-only${age != null ? ` · updated ${age < 1 ? 'just now' : age + ' h ago'}` : ''}${stale ? ' · <b style="color:var(--warn)">may be out of date</b>' : ''}<button class="iconbtn" style="margin-left:auto;height:22px" data-act="roster" title="Refresh roster">${icon('sync')}</button></div>`;
+  if (c?.error) h += `<div class="hint" style="color:var(--red)">${esc(c.error)}</div>`;
+  if (!ev.length) h += `<div class="event"><span class="tm"></span><span class="hint">No shift</span></div>`;
+  for (const e of ev) h += `<div class="event"><span class="tm">${e.start ? `${e.start}–${e.end || ''}${e.overnight ? ' +1' : ''}` : 'All day'}</span><span class="bar"></span><span>${esc(e.title)}</span><span class="src">Roster</span></div>`;
+  return h + '</div>';
+}
+function todayView() {
+  const d = day(); const { day: tasks, evening } = V.today(d);
+  const p = prefs(); const tzNote = p.tz !== deviceTz() ? ` · <span style="color:var(--warn)">device is in ${esc(deviceTz())}</span>` : '';
+  const btn = `<button class="pillbtn" data-act="plan">${icon('ask')}Plan my day</button>`;
+  let h = head('star', COLORS.today, 'Today', `${fmtLong(d)} · ${esc(p.tz.replace('_', ' '))}${tzNote}`, btn);
+  h += eventsBlock(d);
+  if (ui.plan && ui.plan.day === d) h += planCard();
+  if (!tasks.length && !evening.length) h += empty('star', 'Nothing planned for today', 'Press <span class="kbd">N</span> or + to add a task, or pick some from Anytime.');
+  if (p.groupToday) {
+    const groups = new Map(); for (const t of tasks) { const k = V.containerName(t) || 'Inbox'; (groups.get(k) || groups.set(k, []).get(k)).push(t); }
+    for (const [k, ts] of groups) h += `<div class="sec dark">${esc(k)}</div>` + listbox(ts.map(t => row(t, { showProject: false, ctx: 'today' })).join(''), k);
+  } else h += listbox(tasks.map(t => row(t, { ctx: 'today' })).join(''), 'Today');
+  if (evening.length) h += `<div class="sec ev">${icon('moon')}This Evening</div>` + listbox(evening.map(t => row(t, { ctx: 'today' })).join(''), 'This Evening');
+  return h;
+}
+function planCard() {
+  const pl = ui.plan;
+  if (pl.status === 'busy') return `<div class="plan"><div class="lab">${icon('ask')}Planning your day…</div></div>`;
+  if (pl.status === 'error') return `<div class="plan"><div class="lab">${icon('warn')}Couldn’t plan</div><div class="err">${esc(pl.error)}</div><button class="btn ghost" data-act="planclose">Close</button></div>`;
+  return `<div class="plan"><div class="lab">${icon('ask')}Suggested plan · nothing changed yet</div><div style="margin:6px 0">${esc(pl.summary)}</div>${pl.tips?.length ? `<ul style="margin:4px 0 6px 18px;padding:0">${pl.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}<div style="display:flex;gap:6px">${pl.order?.length ? `<button class="btn ai" data-act="planapply">Use this order</button>` : ''}<button class="btn ghost" data-act="planclose">Dismiss</button></div></div>`;
+}
+function inboxView() {
+  const ts = V.inbox();
+  let h = head('inbox', COLORS.inbox, 'Inbox', 'Capture now, file later. The original text and link stay with the task.', ts.length ? `<button class="pillbtn" data-act="triage">${icon('ask')}Suggest homes</button>` : '');
+  if (ui.triage?.status === 'busy') h += `<div class="plan"><div class="lab">${icon('ask')}Looking for homes…</div></div>`;
+  if (ui.triage?.status === 'error') h += `<div class="err">${esc(ui.triage.error)}</div>`;
+  if (!ts.length) return h + empty('inbox', 'Inbox is clear', 'Press <span class="kbd">Q</span> to capture, or share to “Tasks” from your phone.');
+  h += listbox(ts.map(t => {
+    let x = row(t, { ctx: 'inbox' }); const s = ui.triage?.items?.find(i => i.id === t.id && !i.dismissed);
+    if (s && (s.containerId || s.duplicateOfId)) {
+      const target = s.containerId ? get(s.containerId) : null; const dup = s.duplicateOfId ? get(s.duplicateOfId) : null;
+      x += `<div class="sug" style="margin:0 0 6px 26px"><div class="lab">Suggestion · optional</div><div style="font-size:13px">${target ? `Looks like <b>${esc(target.title)}</b>. ` : ''}${dup ? `Possible duplicate of “${esc(dup.title)}”. ` : ''}<span class="meta2">${esc(s.reason)}</span></div><div class="acts">${target ? `<button class="btn ai" data-act="triagemove" data-id="${t.id}">Move to ${esc(target.title)}</button>` : ''}${dup ? `<button class="btn sec" data-open="${dup.id}">Open the other task</button>` : ''}<button class="btn ghost" data-act="triagedismiss" data-id="${t.id}">Dismiss</button></div></div>`;
+    }
+    return x;
+  }).join(''), 'Inbox');
+  return h;
+}
+function upcomingView() {
+  const d = day(); const { near, later } = V.upcoming(d, 21);
+  let h = head('cal', COLORS.upcoming, 'Upcoming', 'Drag a task onto another day (or press S) to change when you start. Deadlines never move with it.');
+  const map = new Map(near);
+  for (let i = 1; i <= 14; i++) {
+    const ds = addDays(d, i); const items = map.get(ds) || []; const ev = rosterEventsFor(ds);
+    h += `<div class="day" data-dropday="${ds}"><b>${+ds.slice(8)}</b>${i === 1 ? 'Tomorrow · ' : ''}${fmtLong(ds).split(' ')[0]}</div>`;
+    for (const e of ev) h += `<div class="event"><span class="tm">${e.start ? `${e.start}–${e.end || ''}${e.overnight ? ' +1' : ''}` : 'All day'}</span><span class="bar"></span><span>${esc(e.title)}</span><span class="src">Roster</span></div>`;
+    h += upItems(items, d);
+    if (!items.length && !ev.length) h += '<div class="hint" style="padding:4px 0" data-dropday="' + ds + '">&nbsp;</div>';
+  }
+  const rest = [...near.filter(([ds]) => daysBetween(d, ds) > 14), ...later];
+  const byMonth = new Map(); for (const [ds, items] of rest) { const k = ds.slice(0, 7); (byMonth.get(k) || byMonth.set(k, []).get(k)).push(...items.map(x => ({ ...x, ds }))); }
+  for (const [k, items] of byMonth) { const [y, m] = k.split('-'); h += `<div class="sec dark">${['January','February','March','April','May','June','July','August','September','October','November','December'][+m - 1]}${y !== d.slice(0, 4) ? ' ' + y : ''}</div>` + upItems(items, d, true); }
+  return h;
+}
+function upItems(items, d, withDate) {
+  return items.map(x => {
+    if (x.type === 'task') return row(x.t, { ctx: 'upcoming' }).replace('<span class="meta">', withDate ? `<span class="meta"><span class="chip">${fmtShort(x.ds, d)}</span>` : '<span class="meta">');
+    if (x.type === 'deadline') return `<div class="row" data-row="${x.t.id}" data-ctx="upcoming" tabindex="-1"><span style="color:var(--red)">${icon('flag')}</span><span class="t" data-title="${x.t.id}" style="color:var(--red)">${esc(x.t.title)}</span><span class="meta"><span class="chip">Deadline${withDate ? ' · ' + fmtShort(x.ds, d) : ''}${x.t.start?.kind === 'date' && x.t.start.date <= d ? ' · in Today' : ''}</span></span></div>`;
+    return `<a class="row" href="#/project/${x.p.id}"><span style="color:var(--red)">${icon('flag')}</span><span class="t" style="color:var(--red)">${esc(x.p.title)}</span><span class="meta"><span class="chip">Project deadline${withDate ? ' · ' + fmtShort(x.ds, d) : ''}</span></span></a>`;
+  }).join('');
+}
+function anytimeView() {
+  const d = day(); const ts = V.anytime(d);
+  let h = head('layers', COLORS.anytime, 'Anytime', 'Everything you could start now, grouped by where it lives.');
+  if (!ts.length) return h + empty('layers', 'Nothing here yet', 'Tasks without a future start date appear here.');
+  const groups = new Map();
+  for (const t of ts) { const k = t.container?.type === 'inbox' ? 'inbox' : t.container.id; (groups.get(k) || groups.set(k, []).get(k)).push(t); }
+  for (const [k, list] of groups) {
+    const c = k === 'inbox' ? null : get(k);
+    const ttl = c ? (c.kind === 'project' ? `${pie(V.progress(c.id).frac)} ${esc(c.title)}` : `${icon('box')} ${esc(c.title)}`) : `${icon('inbox')} Scheduled from Inbox`;
+    h += `<div class="sec">${c ? `<a href="#/${c.kind}/${c.id}" style="color:inherit;text-decoration:none">${ttl}</a>` : ttl}</div>` + listbox(list.sort((a, b) => (a.order || 0) - (b.order || 0)).map(t => row(t, { showProject: false, ctx: 'anytime' }).replace('<span class="meta">', V.inToday(t, d) ? `<span class="meta"><span class="chip" style="color:var(--c-today)" title="In Today">${icon('star')}</span>` : '<span class="meta">')).join(''), c?.title || 'Inbox');
+  }
+  return h;
+}
+function simpleView(key, ic, title, sub, ts) {
+  let h = head(ic, COLORS[key], title, sub);
+  if (!ts.length) return h + empty(ic, `${title} is empty`, '');
+  return h + listbox(ts.map(t => row(t, { ctx: key })).join(''), title);
+}
+function logbookView() {
+  const ts = V.logbook(); let h = head('book', COLORS.logbook, 'Logbook', 'Completed and cancelled tasks. Cancelled tasks don’t count toward progress.');
+  if (!ts.length) return h + empty('book', 'Nothing logged yet', '');
+  const g = new Map(); const tz = prefs().tz;
+  for (const t of ts.slice(0, 400)) { const k = todayStr(tz, t.completedAt || t.updatedAt); (g.get(k) || g.set(k, []).get(k)).push(t); }
+  for (const [k, list] of g) h += `<div class="sec dark">${k === day() ? 'Today' : fmtLong(k)}</div>` + listbox(list.map(t => row(t, { ctx: 'logbook' })).join(''), k);
+  return h;
+}
+function trashView() {
+  const rs = V.trash().filter(r => !r.trashedWith);
+  let h = head('trash', COLORS.trash, 'Trash', 'Items stay here for 30 days, then are deleted for good.', rs.length ? `<button class="btn ghost" data-act="emptytrash" style="color:var(--red)">Empty Trash</button>` : '');
+  if (!rs.length) return h + empty('trash', 'Trash is empty', '');
+  return h + listbox(rs.map(r => `<div class="row ${ui.sel.includes(r.id) ? 'sel' : ''}" data-row="${r.id}" data-ctx="trash" tabindex="-1"><span style="color:var(--ter)">${r.kind === 'task' ? icon('note') : r.kind === 'project' ? pie(0) : icon('box')}</span><span class="t">${esc(r.title)}</span><span class="meta"><span class="chip">${r.kind !== 'task' ? r.kind + ' · ' : ''}deleted ${fmtShort(todayStr(prefs().tz, r.trashedAt), day())}</span><button class="btn sec" data-act="restore" data-id="${r.id}">Restore</button></span></div>`).join(''), 'Trash');
+}
+function projectView(id) {
+  const p = get(id); if (!p) return empty('warn', 'Project not found', 'It may have been deleted.');
+  const pr = V.progress(id); const d = day();
+  const btns = `<button class="iconbtn" data-act="projmenu" data-id="${id}" aria-label="Project options">${icon('more')}</button>`;
+  let h = `<h1 class="lt"><span style="color:var(--accent)">${pie(pr.frac)}</span><input class="ttl" data-key="ptitle-${id}" data-ptitle="${id}" value="${esc(p.title)}" aria-label="Project name" style="font-size:inherit;font-weight:inherit;flex:1;border:0;background:transparent;outline:none;min-width:0"><span class="hdrbtns">${btns}</span></h1>`;
+  h += `<div class="sub" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span>${pr.done} of ${pr.total} done</span>${p.deadline ? `<span class="due ${V.deadlineLabel(p.deadline, d).cls}">${icon('flag')}Deadline ${fmtShort(p.deadline, d)}</span>` : ''}${p.areaId && get(p.areaId) ? `<a href="#/area/${p.areaId}" class="chip" style="color:var(--sec)">${icon('box')}${esc(get(p.areaId).title)}</a>` : ''}</div>`;
+  h += `<textarea class="notes" data-key="pnote-${id}" data-pnote="${id}" placeholder="Project notes" rows="1" style="color:var(--sec);border-left:3px solid var(--line);padding-left:10px;min-height:24px">${esc(p.note || '')}</textarea>`;
+  const ts = V.projectTasks(id); const heads = p.headings || [];
+  const noHead = ts.filter(t => !t.headingId || !heads.some(x => x.id === t.headingId));
+  h += listbox(noHead.map(t => row(t, { showProject: false, showStart: true, ctx: 'project' })).join(''), p.title);
+  for (const hd of heads) {
+    const list = ts.filter(t => t.headingId === hd.id);
+    h += `<div class="sec dark" data-heading="${hd.id}">${esc(hd.title)}<span class="r"><button class="iconbtn" data-act="headmenu" data-id="${id}" data-h="${hd.id}" aria-label="Heading options">${icon('more')}</button></span></div>` + listbox(list.map(t => row(t, { showProject: false, showStart: true, ctx: 'project' })).join('') || `<div class="hint" style="padding:6px 0">No tasks under this heading</div>`, hd.title);
+  }
+  if (!ts.length) h += empty('plus', 'No tasks yet', 'Press <span class="kbd">N</span> or + to add one.');
+  const done = V.projectTasks(id, { includeDone: true }).filter(t => t.status !== 'open');
+  if (done.length) h += `<details style="margin-top:16px"><summary class="hint">${done.length} logged</summary>${done.map(t => row(t, { showProject: false, ctx: 'project' })).join('')}</details>`;
+  return h;
+}
+function areaView(id) {
+  const a = get(id); if (!a) return empty('warn', 'Area not found', '');
+  let h = `<h1 class="lt"><span style="color:var(--sec)">${icon('box')}</span><input class="ttl" data-key="atitle-${id}" data-atitle="${id}" value="${esc(a.title)}" aria-label="Area name" style="font-size:inherit;font-weight:inherit;flex:1;border:0;background:transparent;outline:none;min-width:0"><span class="hdrbtns"><button class="iconbtn" data-act="areamenu" data-id="${id}" aria-label="Area options">${icon('more')}</button></span></h1><div class="sub">Area · an ongoing responsibility</div>`;
+  const ps = V.projects(id);
+  if (ps.length) h += `<div class="sec">Projects</div>` + ps.map(p => { const pr = V.progress(p.id); return `<a class="row" href="#/project/${p.id}" style="text-decoration:none;color:inherit"><span style="color:var(--accent)">${pie(pr.frac)}</span><span class="t" style="font-weight:650">${esc(p.title)}</span><span class="meta"><span class="chip">${pr.done} of ${pr.total}${p.deadline ? ' · due ' + fmtShort(p.deadline, day()) : ''}</span></span></a>`; }).join('');
+  const ts = V.areaTasks(id);
+  h += `<div class="sec">Tasks</div>` + (ts.length ? listbox(ts.map(t => row(t, { showProject: false, showStart: true, ctx: 'area' })).join(''), a.title) : '<div class="hint" style="padding:6px 0">No loose tasks</div>');
+  return h;
+}
+function searchView(q) {
+  const { titles, deep } = V.search(q);
+  let h = head('search', 'var(--accent)', `Search: ${q}`, `${titles.length + deep.length} results`);
+  const rowAny = (r) => r.kind === 'task' ? row(r, { ctx: 'search', showStart: true }) : `<a class="row" href="#/${r.kind}/${r.id}" style="text-decoration:none;color:inherit"><span style="color:var(--accent)">${r.kind === 'project' ? pie(V.progress(r.id).frac) : icon('box')}</span><span class="t">${esc(r.title)}</span></a>`;
+  if (titles.length) h += `<div class="sec">Titles</div>` + titles.map(rowAny).join('');
+  if (deep.length) h += `<div class="sec">Notes, checklists and tags</div>` + deep.map(rowAny).join('');
+  return h;
+}
+
+// ---------------- selection & visible order ----------------
+export function visibleIds() { return $$('.list [data-row]').map(e => e.dataset.row).filter(id => get(id)); }
+export function focusRow(id) { requestAnimationFrame(() => { const r = $(`[data-row="${CSS.escape(id)}"]`); if (r) { r.focus({ preventScroll: false }); r.scrollIntoView({ block: 'nearest' }); } }); }
+function select(id, { extend = false, toggle = false } = {}) {
+  if (toggle) ui.sel = ui.sel.includes(id) ? ui.sel.filter(x => x !== id) : [...ui.sel, id];
+  else if (extend && ui.anchor) { const v = visibleIds(); const a = v.indexOf(ui.anchor), b = v.indexOf(id); ui.sel = a < 0 || b < 0 ? [id] : v.slice(Math.min(a, b), Math.max(a, b) + 1); }
+  else { ui.sel = [id]; ui.anchor = id; }
+  render(true); focusRow(id);
+}
+export function selection() { const s = ui.sel.filter(id => get(id)); return s.length ? s : (ui.openId ? [ui.openId] : ui.sheetId ? [ui.sheetId] : []); }
+export function openInline(id, { focusNote = true } = {}) {
+  if (isPhone()) return openSheet(id);
+  if (ui.openId && ui.openId !== id) closeInline(false);
+  ui.openId = id; ui.sel = [id]; ui.anchor = id; render(true);
+  requestAnimationFrame(() => { const n = $(`#ed-${CSS.escape(id)} .notes`); const t = $(`#ed-${CSS.escape(id)} .ttl`); const target = (!get(id)?.title && t) ? t : n; if (focusNote && target) { target.focus(); const L = target.value.length; target.setSelectionRange?.(L, L); } });
+}
+export function closeInline(refocus = true) {
+  const id = ui.openId; if (!id) return; E.commitEdits(); ui.openId = null; E.closeAsk(id);
+  const t = get(id); if (t && !t.title.trim() && !t.note.trim() && !(t.checklist || []).length) { A.trashItems(id); store.undo.pop(); A.purge(id); }
+  ui.renderNow = true; render(true); if (refocus && get(id)) focusRow(id);
+}
+
+// ---------------- commands ----------------
+export function newTaskHere(extra = {}) {
+  const r = ui.route; const d = day(); let fields = {};
+  if (r.view === 'today') fields = { start: { kind: 'date', date: d }, container: { type: 'inbox' } };
+  else if (r.view === 'project') fields = { container: { type: 'project', id: r.id }, start: { kind: 'anytime' } };
+  else if (r.view === 'area') fields = { container: { type: 'area', id: r.id }, start: { kind: 'anytime' } };
+  else if (r.view === 'someday') fields = { start: { kind: 'someday' } };
+  else if (r.view === 'anytime') fields = { start: { kind: 'anytime' } };
+  if (!['inbox', 'today', 'project', 'area', 'someday', 'anytime'].includes(r.view)) go('inbox');
+  const after = ui.sel.length === 1 ? get(ui.sel[0]) : null;
+  const t = A.newTask({ ...fields, ...extra });
+  if (after && after.status === 'open') { A.reorder(t.id, null, after.id, 'order'); store.undo.pop(); if (r.view === 'today') { A.reorder(t.id, null, after.id, 'todayOrder'); store.undo.pop(); } }
+  openInline(t.id); return t;
+}
+export function toast(msg, { undoable = false, action = null, ms = 6000 } = {}) {
+  // Toasts stack (newest at the bottom) so an important one isn't replaced by a routine one.
+  let box = $('#toasts'); if (!box) { box = document.createElement('div'); box.id = 'toasts'; document.body.appendChild(box); }
+  [...box.children].filter(x => !x.dataset.keep).forEach(x => x.remove());
+  const el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); if (ms > 8000) el.dataset.keep = '1';
+  el.innerHTML = `<span>${esc(msg)}</span>${undoable ? `<button data-act="undo">Undo</button>` : ''}${action ? `<button data-toastact>${esc(action.label)}</button>` : ''}<button data-x aria-label="Dismiss" style="color:#98A2B3">×</button>`;
+  box.appendChild(el); if (action) el.querySelector('[data-toastact]').onclick = () => { el.remove(); action.fn(); };
+  el.querySelector('[data-x]').onclick = () => el.remove();
+  while (box.children.length > 3) box.firstChild.remove();
+  let t = setTimeout(() => el.remove(), ms); el.onmouseenter = () => clearTimeout(t); el.onmouseleave = () => { t = setTimeout(() => el.remove(), 2500); };
+  $('#live').textContent = msg;
+}
+export function doUndo() { const l = undo(); if (l) toast(`Undone: ${l}`); else toast('Nothing to undo'); }
+function doComplete(ids, status = 'completed') {
+  ids = ids.filter(id => get(id)); if (!ids.length) return;
+  const t = get(ids[0]);
+  if (t.status !== 'open') { A.reopen(ids); toast('Reopened', { undoable: true }); return; }
+  ids.forEach(id => V.keep.add(id));
+  const n = A.complete(ids, status);
+  toast(`${status === 'completed' ? 'Completed' : 'Cancelled'} “${ids.length > 1 ? ids.length + ' tasks' : t.title || 'task'}”${n ? ' · next copy scheduled' : ''}`, { undoable: true });
+}
+async function doPlan() {
+  const d = day(); const { day: ts, evening } = V.today(d);
+  const tasks = [...ts, ...evening]; if (!tasks.length) return toast('Nothing in Today to plan.');
+  ui.plan = { day: d, status: 'busy' }; render(true);
+  try {
+    const events = rosterEventsFor(d).map(e => ({ time: e.start ? `${e.start}–${e.end}` : 'all day', title: e.title }));
+    const deadlines = all('task').filter(t => V.isOpen(t) && t.deadline && daysBetween(d, t.deadline) <= 7 && daysBetween(d, t.deadline) > 0);
+    const r = await planDay({ dayLabel: fmtLong(d), events, tasks, deadlines });
+    ui.plan = { day: d, status: 'ok', ...r }; localStorage.setItem('plan', JSON.stringify(ui.plan));
+  } catch (e) { ui.plan = { day: d, status: 'error', error: e.message }; }
+  render(true);
+}
+function applyPlan() {
+  const ids = ui.plan.order; const rest = V.today(day()).day.map(t => t.id).filter(id => !ids.includes(id));
+  const order = [...ids, ...rest];
+  mutate('Use plan order', order, (...ts) => ts.forEach((t, i) => { t.todayOrder = i + 1; }), { history: null }); ui.plan = null; localStorage.removeItem('plan'); toast('Today reordered', { undoable: true });
+}
+async function doTriage() {
+  const items = V.inbox().slice(0, 20); if (!items.length) return;
+  ui.triage = { status: 'busy' }; render(true);
+  try {
+    const containers = [...V.projects().map(p => ({ id: p.id, kind: 'project', title: p.title, tasks: V.projectTasks(p.id).slice(0, 20) })), ...V.areas().map(a => ({ id: a.id, kind: 'area', title: a.title, tasks: V.areaTasks(a.id).slice(0, 10) }))];
+    if (!containers.length) { ui.triage = { status: 'error', error: 'Create at least one project or area first.' }; return render(true); }
+    ui.triage = { status: 'ok', items: await triage(items, containers) };
+    if (!ui.triage.items.some(i => i.containerId || i.duplicateOfId)) toast('No confident suggestions — the AI wasn’t sure about any item.');
+  } catch (e) { ui.triage = { status: 'error', error: e.message }; }
+  render(true);
+}
+export const commands = {
+  nav: () => document.body.classList.toggle('navopen'),
+  new: () => newTaskHere(), quick: () => D.quickEntry(), find: () => D.quickFind(),
+  when: () => { const s = selection(); if (s.length) D.whenPicker(s); else toast('Select a task first'); },
+  deadline: () => { const s = selection(); if (s.length) D.deadlinePicker(s); },
+  move: () => { const s = selection(); if (s.length) D.movePicker(s); else toast('Select a task first'); },
+  tags: () => { const s = selection(); if (s.length) D.tagPicker(s); },
+  complete: () => doComplete(selection()),
+  trash: () => { const s = selection(); if (!s.length) return; closeInline(false); A.trashItems(s); ui.sel = []; toast(`Moved ${s.length > 1 ? s.length + ' items' : '1 item'} to Trash`, { undoable: true }); },
+  clearsel: () => { ui.sel = []; render(true); },
+  undo: doUndo, syncnow: () => sync({ reason: 'manual' }), newlist: () => D.newListMenu(),
+  plan: doPlan, planapply: applyPlan, planclose: () => { ui.plan = null; localStorage.removeItem('plan'); render(true); },
+  triage: doTriage,
+  triagemove: (el) => { const it = ui.triage.items.find(i => i.id === el.dataset.id); const c = get(it.containerId); A.moveTo([it.id], { type: c.kind, id: c.id }); it.dismissed = true; toast(`Moved to ${c.title}`, { undoable: true }); },
+  triagedismiss: (el) => { const it = ui.triage.items.find(i => i.id === el.dataset.id); it.dismissed = true; render(true); },
+  restore: (el) => { A.restore([el.dataset.id]); toast('Restored', { undoable: true }); },
+  emptytrash: () => D.confirm('Empty Trash?', 'Everything in Trash will be deleted for good. This can’t be undone.', 'Delete for good', () => { const n = A.emptyTrash(); toast(`Deleted ${n} items`); }),
+  roster: () => refreshRoster(true),
+  projmenu: (el) => D.projectMenu(el.dataset.id), areamenu: (el) => D.areaMenu(el.dataset.id), headmenu: (el) => D.headingMenu(el.dataset.id, el.dataset.h),
+};
+
+// ---------------- events ----------------
+document.addEventListener('click', (e) => {
+  const el = e.target;
+  const act = el.closest('[data-act]'); if (act && !act.disabled && commands[act.dataset.act] && !act.closest('.ed, .sheet, .dlg, .set')) { e.preventDefault(); commands[act.dataset.act](act); return; }
+  if (el.closest('.ed, .sheet, .dlg, .set')) return; // handled by their own modules
+  const op = el.closest('[data-open]'); if (op) { openInline(op.dataset.open); return; }
+  if (el.matches('[data-done]')) { e.stopPropagation(); doComplete([el.dataset.done], (e.altKey) ? 'cancelled' : 'completed'); el.checked = get(el.dataset.done)?.status !== 'open'; return; }
+  const title = el.closest('[data-title]');
+  const r = el.closest('[data-row]');
+  if (r && r.dataset.ctx === 'trash') { select(r.dataset.row, { toggle: e.metaKey || e.ctrlKey, extend: e.shiftKey }); return; }
+  if (isPhone() && r) { if (ui.longPress) { ui.longPress = false; return; } if (ui.sel.length > 1) { select(r.dataset.row, { toggle: true }); return; } openSheet(r.dataset.row); return; }
+  if (title && !e.shiftKey && !e.metaKey && !e.ctrlKey) { openInline(title.dataset.title); return; }
+  if (r) { if (ui.openId) closeInline(false); select(r.dataset.row, { extend: e.shiftKey, toggle: e.metaKey || e.ctrlKey }); return; }
+  if (el.closest('.list') && !el.closest('a,button,input,textarea') && ui.openId) closeInline();
+  else if (el.closest('.list') && !el.closest('a,button,input,textarea,.row') && ui.sel.length) { ui.sel = []; render(true); }
+});
+document.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-row]'); if (r && !e.target.closest('.ed') && r.dataset.ctx !== 'trash') openInline(r.dataset.row); });
+// long-press to multi-select on touch
+let lpTimer = null;
+document.addEventListener('touchstart', (e) => { const r = e.target.closest('[data-row]'); if (!r || e.target.matches('[data-done]')) return; lpTimer = setTimeout(() => { ui.longPress = true; navigator.vibrate?.(15); if (!ui.sel.includes(r.dataset.row)) ui.sel = [...(ui.sel.length > 1 ? ui.sel : []), r.dataset.row]; if (ui.sel.length === 1) ui.sel.push(r.dataset.row); ui.sel = [...new Set(ui.sel)]; render(true); }, 450); }, { passive: true });
+['touchend', 'touchmove', 'touchcancel'].forEach(ev => document.addEventListener(ev, () => clearTimeout(lpTimer), { passive: true }));
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.dataset.ptitle) { mutate(null, el.dataset.ptitle, p => { p.title = el.value; }, { history: null, silent: true, undoable: false }); }
+  if (el.dataset.atitle) { mutate(null, el.dataset.atitle, p => { p.title = el.value; }, { history: null, silent: true, undoable: false }); }
+  if (el.dataset.pnote) { mutate(null, el.dataset.pnote, p => { p.note = el.value; }, { history: null, silent: true, undoable: false }); autoGrow(); }
+});
+document.addEventListener('focusout', (e) => { if (e.target.dataset?.ptitle || e.target.dataset?.atitle) render(); });
+
+// drag and drop (desktop): reorder rows, drop on sidebar lists/projects, drop on Upcoming days
+let dragIds = [];
+document.addEventListener('dragstart', (e) => { const r = e.target.closest?.('[data-row]'); if (!r) return; dragIds = ui.sel.includes(r.dataset.row) ? ui.sel.slice() : [r.dataset.row]; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragIds.join(',')); setTimeout(() => dragIds.forEach(id => $(`[data-row="${id}"]`)?.classList.add('dragging')), 0); });
+document.addEventListener('dragend', () => { $$('.dragging,.dropbefore,.dropafter').forEach(x => x.classList.remove('dragging', 'dropbefore', 'dropafter')); $$('[data-drop].on-drop').forEach(x => x.classList.remove('on-drop')); dragIds = []; });
+document.addEventListener('dragover', (e) => {
+  if (!dragIds.length) return; const r = e.target.closest('[data-row]'), s = e.target.closest('[data-drop],[data-dropday]');
+  if (r || s) e.preventDefault();
+  $$('.dropbefore,.dropafter').forEach(x => x.classList.remove('dropbefore', 'dropafter'));
+  if (r && !dragIds.includes(r.dataset.row)) { const b = r.getBoundingClientRect(); r.classList.add(e.clientY < b.top + b.height / 2 ? 'dropbefore' : 'dropafter'); }
+});
+document.addEventListener('drop', (e) => {
+  if (!dragIds.length) return; e.preventDefault(); const ids = dragIds.slice(); dragIds = [];
+  const r = e.target.closest('[data-row]'), s = e.target.closest('[data-drop]'), dd = e.target.closest('[data-dropday]');
+  if (dd) { A.setStart(ids, { kind: 'date', date: dd.dataset.dropday }); return toast(`Start ${fmtShort(dd.dataset.dropday, day())} · deadline unchanged`, { undoable: true }); }
+  if (s) {
+    const v = s.dataset.drop, d = day();
+    if (v === 'today') A.setStart(ids, { kind: 'date', date: d }); else if (v === 'someday') A.setStart(ids, { kind: 'someday' }); else if (v === 'anytime') A.setStart(ids, { kind: 'anytime' }); else if (v === 'inbox') A.moveTo(ids, { type: 'inbox' });
+    else if (v === 'trash') A.trashItems(ids); else if (v === 'logbook') A.complete(ids);
+    else if (v.startsWith('project:')) A.moveTo(ids, { type: 'project', id: v.slice(8) }); else if (v.startsWith('area:')) A.moveTo(ids, { type: 'area', id: v.slice(5) });
+    else return;
+    return toast('Moved', { undoable: true });
+  }
+  if (r && !ids.includes(r.dataset.row)) {
+    const v = visibleIds().filter(x => !ids.includes(x)); const i = v.indexOf(r.dataset.row); const b = r.getBoundingClientRect(); const before = e.clientY < b.top + b.height / 2;
+    const prev = before ? v[i - 1] : v[i], next = before ? v[i] : v[i + 1];
+    const key = ui.route.view === 'today' ? 'todayOrder' : 'order';
+    const target = get(r.dataset.row);
+    const pv = prev ? get(prev)[key] : null, nv = next ? get(next)[key] : null;
+    const lo = pv ?? (nv != null ? nv - ids.length - 1 : 0), hi = nv ?? (lo + ids.length + 1);
+    mutate('Reorder', ids, (...ts) => ts.forEach((t, k) => {
+      t[key] = lo + (hi - lo) * (k + 1) / (ids.length + 1);
+      if (ui.route.view === 'project' && target) t.headingId = target.headingId || null;
+      if (ui.route.view === 'today' && target?.evening !== t.evening && target?.start?.date === day()) t.evening = !!target.evening;
+    }), { history: null });
+  }
+});
+
+// keyboard
+document.addEventListener('keydown', (e) => {
+  const typing = e.target.matches('input:not([type=checkbox]), textarea, select, [contenteditable]');
+  const mod = e.metaKey || e.ctrlKey; const k = e.key;
+  if (document.querySelector('.scrim')) return; // dialogs handle their own keys
+  if (k === 'Escape') {
+    if (E.escape()) { e.preventDefault(); return; }
+    if (ui.sheetId) { e.preventDefault(); closeSheet(); return; }
+    if (ui.openId) { e.preventDefault(); closeInline(); return; }
+    if (ui.sel.length) { ui.sel = []; render(true); return; }
+    if (document.body.classList.contains('navopen')) { document.body.classList.remove('navopen'); return; }
+    return;
+  }
+  if (mod && k === 'Enter' && (ui.openId || ui.sheetId)) { e.preventDefault(); ui.sheetId ? closeSheet() : closeInline(); return; }
+  if (typing) return;
+  if (mod && k.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
+  if (mod && k.toLowerCase() === 'k') { e.preventDefault(); doComplete(selection(), e.altKey ? 'cancelled' : 'completed'); return; }
+  if (mod && k === '/') { e.preventDefault(); document.body.classList.toggle('noside'); $('.side').style.display = document.body.classList.contains('noside') ? 'none' : ''; return; }
+  if (mod && (k === 'ArrowUp' || k === 'ArrowDown') && ui.sel.length === 1) { e.preventDefault(); const v = visibleIds(); const i = v.indexOf(ui.sel[0]); const j = k === 'ArrowUp' ? i - 1 : i + 1; if (j < 0 || j >= v.length) return; const key = ui.route.view === 'today' ? 'todayOrder' : 'order'; if (k === 'ArrowUp') A.reorder(ui.sel[0], v[j - 1], v[j], key); else A.reorder(ui.sel[0], v[j], v[j + 1], key); focusRow(ui.sel[0]); return; }
+  if (mod || e.altKey) return;
+  if (ui.gPending) { ui.gPending = false; const m = { i: 'inbox', t: 'today', u: 'upcoming', a: 'anytime', s: 'someday', l: 'logbook' }[k.toLowerCase()]; if (m) { e.preventDefault(); go(m); } return; }
+  const v = visibleIds(); const cur = ui.sel[ui.sel.length - 1]; const i = v.indexOf(cur);
+  switch (k) {
+    case 'ArrowDown': case 'ArrowUp': { e.preventDefault(); if (ui.openId) closeInline(false); if (!v.length) return; const j = i < 0 ? 0 : Math.max(0, Math.min(v.length - 1, i + (k === 'ArrowDown' ? 1 : -1))); select(v[j], { extend: e.shiftKey }); return; }
+    case 'Enter': if (ui.sel.length === 1) { e.preventDefault(); openInline(ui.sel[0]); } return;
+    case ' ': case 'n': case 'N': e.preventDefault(); newTaskHere(); return;
+    case 'q': case 'Q': e.preventDefault(); D.quickEntry(); return;
+    case '/': case 'f': e.preventDefault(); D.quickFind(); return;
+    case 'x': commands.complete(); return;
+    case 's': case 'S': e.preventDefault(); commands.when(); return;
+    case 'd': case 'D': e.preventDefault(); commands.deadline(); return;
+    case 'm': case 'M': e.preventDefault(); commands.move(); return;
+    case '#': e.preventDefault(); commands.tags(); return;
+    case 't': if (selection().length) { A.setStart(selection(), { kind: 'date', date: day() }); toast('Moved to Today', { undoable: true }); } return;
+    case 'e': if (selection().length) { A.setStart(selection(), { kind: 'date', date: day() }, { evening: true }); toast('Moved to This Evening', { undoable: true }); } return;
+    case 'r': if (selection().length) { A.setStart(selection(), { kind: 'anytime' }); toast('Moved to Anytime', { undoable: true }); } return;
+    case 'o': if (selection().length) { A.setStart(selection(), { kind: 'someday' }); toast('Moved to Someday', { undoable: true }); } return;
+    case ']': case '[': if (selection().length) { const t = get(selection()[0]); const base = t.start?.kind === 'date' ? t.start.date : day(); const nd = addDays(base, k === ']' ? 1 : -1); A.setStart(selection(), { kind: 'date', date: nd < day() ? day() : nd }); } return;
+    case 'a': case 'A': if (selection().length === 1) { e.preventDefault(); if (isPhone()) openSheet(selection()[0]); else { openInline(selection()[0], { focusNote: false }); E.openAsk(selection()[0]); } } return;
+    case 'Delete': case 'Backspace': if (ui.sel.length) { e.preventDefault(); commands.trash(); } return;
+    case 'g': ui.gPending = true; setTimeout(() => ui.gPending = false, 1200); return;
+    case '?': D.help(); return;
+  }
+});
+
+// ---------------- time zone, reminders, lifecycle ----------------
+function checkTimeZone() {
+  const p = prefs(); const dev = deviceTz();
+  if (dev === p.lastTzSeen) return;
+  setPrefs({ lastTzSeen: dev });
+  if (p.autoTz && dev !== p.tz) {
+    const old = p.tz; setPrefs({ tz: dev }); A.recomputeFloatingReminders(); render(true);
+    toast(`Time zone changed to ${dev.replace('_', ' ')} — Today and reminders follow local time. Deadlines keep their dates.`, { ms: 12000, action: { label: `Keep ${old.split('/').pop().replace('_', ' ')}`, fn: () => { setPrefs({ tz: old }); A.recomputeFloatingReminders(); render(true); } } });
+  }
+}
+function fired() { try { return JSON.parse(localStorage.getItem('firedReminders') || '{}'); } catch { return {}; } }
+function checkReminders() {
+  const now = Date.now(); const f = fired(); let changed = false;
+  for (const t of all('task')) {
+    if (t.status !== 'open' || t.trashedAt || !t.reminder?.at) continue;
+    const key = t.id + ':' + t.reminder.at;
+    if (t.reminder.at <= now && t.reminder.at > now - 12 * 3600e3 && !f[key]) {
+      f[key] = now; changed = true;
+      const body = `${t.reminder.time}${t.deadline ? ' · deadline ' + fmtShort(t.deadline, day()) : ''}`;
+      if (prefs().notify && 'Notification' in window && Notification.permission === 'granted') {
+        navigator.serviceWorker?.ready.then(reg => reg.showNotification(t.title || 'Reminder', { body, tag: key, data: { url: location.pathname + '#/t/' + t.id } })).catch(() => new Notification(t.title, { body, tag: key }));
+      }
+      toast(`Reminder: ${t.title}`, { ms: 15000, action: { label: 'Open', fn: () => openSheet(t.id) } });
+    }
+  }
+  if (changed) { for (const k of Object.keys(f)) if (f[k] < now - 7 * 864e5) delete f[k]; localStorage.setItem('firedReminders', JSON.stringify(f)); }
+}
+let lastDay = null;
+function tick() {
+  checkTimeZone(); checkReminders(); const d = day(); if (lastDay && d !== lastDay) { ui.plan = null; render(); } lastDay = d;
+  // Optional automatic morning plan: at most once a day, only when Today is busy enough to need it.
+  const p = prefs(); const h = +new Intl.DateTimeFormat('en-GB', { timeZone: p.tz, hour: '2-digit', hourCycle: 'h23' }).format(new Date());
+  if (p.autoPlan && aiCfg().provider !== 'demo' && ui.route.view === 'today' && !ui.plan && localStorage.getItem('autoPlanDay') !== d && h >= 5 && h < 12) {
+    const td = V.today(d); if (td.day.length + td.evening.length >= 4) { localStorage.setItem('autoPlanDay', d); doPlan(); }
+  }
+}
+function handleShare() {
+  const q = new URLSearchParams(location.search); if (!q.has('title') && !q.has('text') && !q.has('url')) return;
+  const title = q.get('title') || '', text = q.get('text') || '', url = q.get('url') || '';
+  const found = (text.match(/https?:\/\/\S+/) || [])[0];
+  history.replaceState(null, '', location.pathname + '#/inbox');
+  D.quickEntry({ title: title || text.replace(found || '', '').trim() || 'Shared link', note: text && title ? text.replace(found || '', '').trim() : '', url: url || found || '' });
+}
+
+async function boot() {
+  store.device = /Android/i.test(navigator.userAgent) ? 'Android phone' : /Mac/i.test(navigator.userAgent) ? 'Mac' : /Windows/i.test(navigator.userAgent) ? 'Windows PC' : 'this device';
+  await init(); A.autoPurge();
+  try { const p = JSON.parse(localStorage.getItem('plan') || 'null'); if (p?.day === day()) ui.plan = p; } catch {}
+  on(() => render()); onSync(() => { const s = $('.syncdot'); if (s) render(); });
+  const syncSoon = debounce(() => { if (!editing()) sync(); else syncSoon(); }, 2500);
+  store.onDirty = syncSoon;
+  if (!all().length && !localStorage.getItem('seeded')) { (await import('./seed.js')).seed(); localStorage.setItem('seeded', '1'); }
+  readRoute(); handleShare();
+  sync(); refreshRoster(false); tick();
+  setInterval(tick, 30000);
+  setInterval(() => { if (!editing() && document.visibilityState === 'visible') sync(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { tick(); sync(); refreshRoster(false); } else { E.commitEdits(); flush(); } });
+  addEventListener('online', () => sync()); addEventListener('offline', () => { syncState.status = 'offline'; render(); });
+  addEventListener('pagehide', () => { E.commitEdits(); flush(); });
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  matchMedia('(max-width: 820px)').addEventListener('change', () => { ui.openId = null; render(true); });
+}
+boot();
