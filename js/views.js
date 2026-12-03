@@ -12,6 +12,16 @@ export function today(day) {
   const ts = all('task').filter(t => inToday(t, day)).sort(byOrder('todayOrder'));
   return { day: ts.filter(t => !t.evening || !(t.start?.kind === 'date' && t.start.date === day)), evening: ts.filter(t => t.evening && t.start?.kind === 'date' && t.start.date === day) };
 }
+export function briefing(day) {
+  const end = addDays(day, 30);
+  const open = all().filter(r => r.status === 'open' && !r.trashedAt && (r.kind === 'task' || r.kind === 'project'));
+  const deadlines = open.filter(r => r.deadline && r.deadline <= end)
+    .sort((a, b) => a.deadline.localeCompare(b.deadline) || byOrder('todayOrder')(a, b));
+  const scheduled = open.filter(r => r.kind === 'task' && projectOpen(r) && inToday(r, day))
+    .sort((a, b) => Number(!!a.evening) - Number(!!b.evening) || byOrder('todayOrder')(a, b));
+  const next = deadlines.find(r => r.deadline <= day) || scheduled[0] || deadlines[0];
+  return { next, deadlines };
+}
 export function overdueCount(day) { return all('task').filter(t => t.kind === 'task' && !t.trashedAt && t.status === 'open' && t.deadline && t.deadline < day).length; }
 export function upcoming(day, days = 21) {
   const end = addDays(day, days); const map = new Map();

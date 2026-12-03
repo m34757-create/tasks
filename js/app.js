@@ -164,12 +164,22 @@ function eventsBlock(dateStr) {
   for (const e of ev) h += `<div class="event"><span class="tm">${e.start ? `${e.start}–${e.end || ''}${e.overnight ? ' +1' : ''}` : 'All day'}</span><span class="bar"></span><span>${esc(e.title)}</span><span class="src">Roster</span></div>`;
   return h + '</div>';
 }
+function briefingCard(day) {
+  const { next, deadlines } = V.briefing(day);
+  if (!next) return '';
+  const link = r => `<a href="#/${r.kind === 'project' ? 'project' : 't'}/${encodeURIComponent(r.id)}">${esc(r.title || 'Untitled')}</a>`;
+  const due = r => r.deadline < day ? `Overdue · ${fmtShort(r.deadline, day)}` : r.deadline === day ? 'Due today' : `Due ${fmtShort(r.deadline, day)}`;
+  const reason = next.deadline && (next.deadline <= day || !V.inToday(next, day)) ? due(next) : next.evening ? 'Planned for this evening' : 'On your Today list';
+  return `<section class="briefing" aria-label="Daily briefing"><h2>Act next</h2><div>${link(next)}</div><small>${reason}</small>
+    ${deadlines.length ? `<details><summary>Deadlines through ${fmtShort(addDays(day, 30), day)} (${deadlines.length})</summary><ul>${deadlines.map(r => `<li>${link(r)} <small>${due(r)}</small></li>`).join('')}</ul></details>` : ''}</section>`;
+}
 function todayView() {
   const d = day(); const { day: tasks, evening } = V.today(d);
   const p = prefs(); const tzNote = p.tz !== deviceTz() ? ` · <span style="color:var(--warn)">device is in ${esc(deviceTz())}</span>` : '';
   const btn = `<button class="pillbtn" data-act="plan">${icon('ask')}Plan my day</button>`;
   let h = head('star', COLORS.today, 'Today', `${fmtLong(d)} · ${esc(p.tz.replace('_', ' '))}${tzNote}`, btn);
   h += eventsBlock(d);
+  h += briefingCard(d);
   if (ui.plan && ui.plan.day === d) h += planCard();
   if (!tasks.length && !evening.length) h += empty('star', 'Nothing planned for today', 'Press <span class="kbd">N</span> or + to add a task, or pick some from Anytime.');
   if (p.groupToday) {

@@ -207,3 +207,11 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background
 }
 @media (min-width:821px){.edtools{display:none}.hide-desk{display:none!important}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.briefing { margin: 12px 0 18px; padding: 14px 16px; border: 1px solid var(--line); border-inline-start: 3px solid var(--c-today); border-radius: 10px; }
+.briefing h2 { margin: 0 0 6px; font-size: 1rem; }
+.briefing a { color: inherit; text-underline-offset: .18em; overflow-wrap: anywhere; }
+.briefing small { color: var(--muted); }
+.briefing summary { cursor: pointer; margin-top: 12px; }
+.briefing ul { padding-inline-start: 20px; }
+.briefing li { margin-block: 6px; }
