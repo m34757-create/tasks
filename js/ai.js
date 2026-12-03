@@ -6,16 +6,28 @@ import { extractJson, similarity } from './util.js';
 export const PROVIDERS = {
   gemini: { name: 'Google Gemini (free tier available)', base: 'https://generativelanguage.googleapis.com/v1beta', keyUrl: 'https://aistudio.google.com/api-keys', modelHint: 'e.g. a current “Flash” model' },
   anthropic: { name: 'Anthropic Claude', base: 'https://api.anthropic.com/v1', keyUrl: 'https://console.anthropic.com/settings/keys', modelHint: 'e.g. a current Haiku or Sonnet model' },
-  openai: { name: 'OpenAI API (separate from ChatGPT Plus)', base: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', modelHint: 'e.g. a current mini model' },
+  openai: { name: 'OpenAI (GPT models)', defaultModel: 'gpt-4.1-mini', base: 'https://api.openai.com/v1', keyUrl: 'https://platform.openai.com/api-keys', modelHint: 'e.g. a current mini model' },
   openrouter: { name: 'OpenRouter (many models, some free)', base: 'https://openrouter.ai/api/v1', keyUrl: 'https://openrouter.ai/keys', modelHint: 'e.g. openrouter/free' },
   compatible: { name: 'Other OpenAI-compatible (Groq, Ollama, LM Studio…)', base: '', keyUrl: '', modelHint: 'model id' },
   demo: { name: 'Demo (no key, canned answers)', base: '', keyUrl: '', modelHint: '' },
 };
-export function aiCfg() { try { return { provider: 'demo', route: 'script', model: '', baseUrl: '', keys: {}, ...JSON.parse(localStorage.getItem('ai') || '{}') }; } catch { return { provider: 'demo', route: 'script', keys: {} }; } }
+export function aiCfg() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem('ai') || '{}'); } catch { saved = {}; }
+  const config = { provider: 'openai', route: 'script', model: '', baseUrl: '', keys: {}, ...saved };
+  if (!config.model) config.model = PROVIDERS[config.provider]?.defaultModel || '';
+  return config;
+}
 export function setAiCfg(c) { localStorage.setItem('ai', JSON.stringify(c)); }
 
 function build(c, { system, user, json = true }) {
   const p = c.provider, model = c.model;
+  if (p === 'openai' && model === PROVIDERS.openai.defaultModel) {
+    return {
+      url: PROVIDERS.openai.base + '/responses', method: 'POST', headers: { 'content-type': 'application/json' },
+      body: { model, instructions: system, input: user, store: false, ...(json ? { text: { format: { type: 'json_object' } } } : {}) },
+    };
+  }
   if (p === 'gemini') return { url: `${PROVIDERS.gemini.base}/models/${encodeURIComponent(model)}:generateContent`, method: 'POST', headers: { 'content-type': 'application/json' },
     body: { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: json ? { responseMimeType: 'application/json' } : {} } };
   if (p === 'anthropic') return { url: `${PROVIDERS.anthropic.base}/messages`, method: 'POST', headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
@@ -25,7 +37,16 @@ function build(c, { system, user, json = true }) {
   if (json) body.response_format = { type: 'json_object' };
   return { url: `${base}/chat/completions`, method: 'POST', headers: { 'content-type': 'application/json', ...(p === 'openrouter' ? { 'X-Title': 'Tasks' } : {}) }, body };
 }
-function readText(p, j) {
+function readText(p, j, req) {
+  if (p === 'openai' && req.url.endsWith('/responses')) {
+    if (j.status !== 'completed') throw new Error(j.error?.message || 'OpenAI could not finish the response. Try a shorter request.');
+    const parts = (j.output || []).filter(item => item.type === 'message').flatMap(item => item.content || []);
+    const refusal = parts.find(part => part.type === 'refusal');
+    if (refusal) throw new Error(refusal.refusal || 'OpenAI declined this request.');
+    const text = parts.filter(part => part.type === 'output_text').map(part => part.text).join('');
+    if (!text.trim()) throw new Error('OpenAI returned an empty response. Try again.');
+    return text;
+  }
   if (p === 'gemini') return (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
   if (p === 'anthropic') return (j.content || []).filter(x => x.type === 'text').map(x => x.text).join('');
   return j.choices?.[0]?.message?.content || '';
@@ -48,6 +69,11 @@ async function send(c, req) {
     status = res.status; text = await res.text();
   }
   if (status === 401 || status === 403) throw new Error(`The ${PROVIDERS[c.provider].name} key was rejected (${status}).`);
+  if (status === 429 && c.provider === 'openai') {
+    let code;
+    try { code = JSON.parse(text).error?.code; } catch {}
+    throw new Error(code === 'insufficient_quota' ? 'Check billing and available credit for your OpenAI API project.' : 'OpenAI rate limit reached. Wait a moment and try again.');
+  }
   if (status === 429) throw new Error('Rate limit reached (free tiers allow only a few requests per minute). Wait a minute and try again.');
   if (status >= 400) { let msg = text; try { const j = JSON.parse(text); msg = j.error?.message || j.error || text; } catch {} throw new Error(`AI error ${status}: ${String(msg).slice(0, 300)}`); }
   return JSON.parse(text);
@@ -62,7 +88,7 @@ export async function complete(opts) {
     // Some OpenAI-compatible servers reject response_format; retry once without it.
     if (/response_format|json_object/i.test(e.message) && req.body.response_format) { delete req.body.response_format; j = await send(c, req); } else throw e;
   }
-  const text = readText(c.provider, j);
+  const text = readText(c.provider, j, req);
   const usage = j.usageMetadata || j.usage || null;
   return { text, json: opts.json === false ? null : extractJson(text), usage };
 }

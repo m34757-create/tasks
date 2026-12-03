@@ -28,12 +28,12 @@ export function renderSettings() {
     <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--text)"><input type="checkbox" data-a="emailrem" ${p.emailReminders ? 'checked' : ''} ${s.url ? '' : 'disabled'}> Email me reminders (works even when the app is closed)</label>
   </div>
   <h2>2 · AI</h2>
-  <p>Use any provider and switch whenever you like. ChatGPT Plus doesn’t include API access, so for ChatGPT itself use <b>Copy for ChatGPT</b> / <b>Paste ChatGPT’s reply</b> in any task. For built-in AI, a free Google Gemini key is the easiest start. Don’t put patient-identifiable information in notes you send to AI.</p>
+  <p>To use GPT for task suggestions, daily plans and inbox triage, connect your Google script above, select OpenAI, save your OpenAI API key and choose <b>Test AI</b>. API usage is billed separately from ChatGPT subscriptions. With a ChatGPT subscription alone, use <b>Copy for ChatGPT</b> and <b>Paste ChatGPT’s reply</b> in a task. Don’t put patient-identifiable information in notes you send to AI.</p>
   <div class="card">
     <label>Provider</label><select class="field" data-ai="provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${a.provider === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
     ${a.provider !== 'demo' ? `
     <label>Where the key lives</label><select class="field" data-ai="route"><option value="script" ${a.route === 'script' ? 'selected' : ''}>Via my Google script (recommended — key never stored on devices)</option><option value="direct" ${a.route === 'direct' ? 'selected' : ''}>Directly from this device (key saved in this browser only)</option></select>
-    ${a.provider === 'openai' && a.route === 'direct' ? `<div class="hint" style="color:var(--warn)">OpenAI blocks direct browser calls — use “Via my Google script”.</div>` : ''}
+    ${a.provider === 'openai' && a.route === 'direct' ? `<div class="hint" style="color:var(--warn)">Choose “Via my Google script” to keep your OpenAI key off this device.</div>` : ''}
     ${a.provider === 'compatible' ? `<label>Base URL (OpenAI-compatible)</label><input class="field" data-ai="baseUrl" value="${esc(a.baseUrl || '')}" placeholder="https://api.groq.com/openai/v1 or http://localhost:11434/v1">` : ''}
     <label>API key ${PROVIDERS[a.provider].keyUrl ? `· <a href="${PROVIDERS[a.provider].keyUrl}" target="_blank" rel="noopener">get one</a>` : ''}</label>
     <div class="rowf"><input class="field" data-ai="key" type="password" autocomplete="off" placeholder="${a.route === 'script' ? (status.keys?.includes(a.provider) ? 'Saved in your Google script ✓ (paste to replace)' : 'Paste key — it will be saved in your Google script') : keyOnDevice ? 'Saved on this device ✓ (paste to replace)' : 'Paste key'}" style="flex:1"><button class="btn sec" data-a="savekey">Save key</button>${(a.route === 'script' ? status.keys?.includes(a.provider) : keyOnDevice) ? `<button class="btn ghost" data-a="delkey" style="color:var(--red)">Remove</button>` : ''}</div>
@@ -76,7 +76,7 @@ export function renderSettings() {
 function val(sel) { return $(sel)?.value?.trim() ?? ''; }
 document.addEventListener('change', async (e) => {
   const el = e.target; if (!el.closest('.set')) return;
-  if (el.dataset.ai) { const a = aiCfg(); if (el.dataset.ai === 'key') return; a[el.dataset.ai] = el.value.trim(); if (el.dataset.ai === 'provider') { a.model = ''; status.modelList = []; status.models = null; } setAiCfg(a); status.ai = null; render(true); }
+  if (el.dataset.ai) { const a = aiCfg(); if (el.dataset.ai === 'key') return; a[el.dataset.ai] = el.value.trim(); if (el.dataset.ai === 'provider') { a.model = PROVIDERS[a.provider].defaultModel || ''; if (a.provider === 'openai') a.route = 'script'; status.modelList = []; status.models = null; } setAiCfg(a); status.ai = null; render(true); }
   if (el.dataset.p) { setPrefs({ [el.dataset.p]: el.value }); if (el.dataset.p === 'tz') { A.recomputeFloatingReminders(); toast(`Planning time zone: ${el.value}`); } render(true); }
   const act = el.dataset.a;
   if (act === 'autotz') { setPrefs({ autoTz: el.checked }); if (el.checked && prefs().tz !== deviceTz()) { setPrefs({ tz: deviceTz(), lastTzSeen: deviceTz() }); A.recomputeFloatingReminders(); } render(true); }
