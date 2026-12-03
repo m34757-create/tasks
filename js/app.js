@@ -72,6 +72,7 @@ export function go(view, id = null, { replace = false } = {}) {
 }
 function readRoute() {
   const [, view = 'today', id = null] = (location.hash || '#/today').split('/');
+  ui.editProjectNotes = null;
   const prevSheet = ui.sheetId;
   if (view === 't' && id) {
     const t = get(id) || store.recs.get(id);
@@ -327,21 +328,62 @@ function trashView() {
   if (!rs.length) return h + empty('trash', 'Trash is empty', '');
   return h + listbox(rs.map(r => `<div class="row ${ui.sel.includes(r.id) ? 'sel' : ''}" data-row="${r.id}" data-ctx="trash" tabindex="-1"><span style="color:var(--ter)">${r.kind === 'task' ? icon('note') : r.kind === 'project' ? pie(0) : icon('box')}</span><span class="t">${esc(r.title)}</span><span class="meta"><span class="chip">${r.kind !== 'task' ? r.kind + ' · ' : ''}deleted ${fmtShort(todayStr(prefs().tz, r.trashedAt), day())}</span><button class="btn sec" data-act="restore" data-id="${r.id}">Restore</button></span></div>`).join(''), 'Trash');
 }
+function webUrl(value) {
+  if (!/^https?:\/\//i.test(value)) return null;
+  try { return new URL(value); } catch { return null; }
+}
+
+function linkedText(text) {
+  return text.split(/(https?:\/\/[^\s<>"']+)/gi).map(part => {
+    let address = part.replace(/[.,;:!?]+$/, '');
+    if (address.endsWith(')') && address.split(')').length > address.split('(').length) address = address.slice(0, -1);
+    const url = webUrl(address);
+    return url ? `<a href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">${esc(address)}</a>${esc(part.slice(address.length))}` : esc(part);
+  }).join('');
+}
+
+function projectNotes(p) {
+  const editing = ui.editProjectNotes === p.id;
+  const control = `<button class="note-control" data-act="projectnotes">${editing ? 'Done' : p.note ? 'Edit notes' : 'Add notes'}</button>`;
+  let content = '';
+  if (editing) {
+    content = `<textarea class="notes" data-key="pnote-${esc(p.id)}" data-pnote="${esc(p.id)}" aria-label="Project notes" placeholder="Add a project note or paste a link" rows="2">${esc(p.note || '')}</textarea>`;
+  } else {
+    const paragraphs = [], facts = [], links = [];
+    for (const line of (p.note || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean)) {
+      const url = /\s/.test(line) ? null : webUrl(line);
+      const fact = /^(Notion state|Planning target):\s*(.+)$/i.exec(line);
+      if (url) {
+        const notion = /(^|\.)notion\.(com|so)$/.test(url.hostname);
+        const name = notion ? 'Notion page' : url.hostname;
+        const path = url.pathname.replace(/\/$/, '').split('/').pop() || url.hostname;
+        const detail = /^[a-f\d-]{32,36}$/i.test(path) ? path.slice(0, 6) + '…' + path.slice(-6) : path;
+        links.push(`<a class="project-link" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer" title="${esc(url.href)}">${icon('link')}<span><strong>${esc(name)}</strong><small>${esc(detail)}</small></span><span aria-hidden="true">↗</span></a>`);
+      } else if (fact) {
+        facts.push(`<div><dt>${esc(fact[1])}</dt><dd>${linkedText(fact[2])}</dd></div>`);
+      } else paragraphs.push(`<p>${linkedText(line)}</p>`);
+    }
+    content = paragraphs.join('') + (facts.length ? `<dl>${facts.join('')}</dl>` : '') +
+      (links.length ? `<div class="project-links" role="group" aria-label="Project links">${links.join('')}</div>` : '');
+  }
+  return `<section class="project-notes"><header><h2>Project notes</h2>${control}</header>${content}</section>`;
+}
+
 function projectView(id) {
   const p = get(id); if (!p) return empty('warn', 'Project not found', 'It may have been deleted.');
   const pr = V.progress(id); const d = day();
   const btns = `<button class="iconbtn" data-act="projmenu" data-id="${id}" aria-label="Project options">${icon('more')}</button>`;
   let h = `<h1 class="lt"><span style="color:var(--accent)">${pie(pr.frac)}</span><input class="ttl" data-key="ptitle-${id}" data-ptitle="${id}" value="${esc(p.title)}" aria-label="Project name" style="font-size:inherit;font-weight:inherit;flex:1;border:0;background:transparent;outline:none;min-width:0"><span class="hdrbtns">${btns}</span></h1>`;
-  h += `<div class="sub" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span>${pr.done} of ${pr.total} done</span>${p.deadline ? `<span class="due ${V.deadlineLabel(p.deadline, d).cls}">${icon('flag')}Deadline ${fmtShort(p.deadline, d)}</span>` : ''}${p.areaId && get(p.areaId) ? `<a href="#/area/${p.areaId}" class="chip" style="color:var(--sec)">${icon('box')}${esc(get(p.areaId).title)}</a>` : ''}</div>`;
-  h += `<textarea class="notes" data-key="pnote-${id}" data-pnote="${id}" placeholder="Project notes" rows="1" style="color:var(--sec);border-left:3px solid var(--line);padding-left:10px;min-height:24px">${esc(p.note || '')}</textarea>`;
+  h += `<div class="sub" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span>${pr.total ? `${pr.done} of ${pr.total} done` : 'No tasks'}</span>${p.deadline ? `<span class="due ${V.deadlineLabel(p.deadline, d).cls}">${icon('flag')}Deadline ${fmtShort(p.deadline, d)}</span>` : ''}${p.areaId && get(p.areaId) ? `<a href="#/area/${p.areaId}" class="chip" style="color:var(--sec)">${icon('box')}${esc(get(p.areaId).title)}</a>` : ''}</div>`;
+  h += projectNotes(p);
   const ts = V.projectTasks(id); const heads = p.headings || [];
   const noHead = ts.filter(t => !t.headingId || !heads.some(x => x.id === t.headingId));
   h += listbox(noHead.map(t => row(t, { showProject: false, showStart: true, ctx: 'project' })).join(''), p.title);
   for (const hd of heads) {
     const list = ts.filter(t => t.headingId === hd.id);
-    h += `<div class="sec dark" data-heading="${hd.id}">${esc(hd.title)}<span class="r"><button class="iconbtn" data-act="headmenu" data-id="${id}" data-h="${hd.id}" aria-label="Heading options">${icon('more')}</button></span></div>` + listbox(list.map(t => row(t, { showProject: false, showStart: true, ctx: 'project' })).join('') || `<div class="hint" style="padding:6px 0">No tasks under this heading</div>`, hd.title);
+    h += `<div class="sec dark project-heading" data-heading="${hd.id}">${esc(hd.title)}<span class="heading-count" aria-label="${list.length} tasks">${list.length}</span><span class="r"><button class="iconbtn" data-act="headmenu" data-id="${id}" data-h="${hd.id}" aria-label="Heading options">${icon('more')}</button></span></div>` + listbox(list.map(t => row(t, { showProject: false, showStart: true, ctx: 'project' })).join(''), hd.title);
   }
-  if (!ts.length) h += empty('plus', 'No tasks yet', 'Press <span class="kbd">N</span> or + to add one.');
+  if (!ts.length) h += '<button class="note-control project-add" data-act="new">+ Add a task</button>';
   const done = V.projectTasks(id, { includeDone: true }).filter(t => t.status !== 'open');
   if (done.length) h += `<details style="margin-top:16px"><summary class="hint">${done.length} logged</summary>${done.map(t => row(t, { showProject: false, ctx: 'project' })).join('')}</details>`;
   return h;
@@ -467,6 +509,12 @@ export const commands = {
   restore: (el) => { A.restore([el.dataset.id]); toast('Restored', { undoable: true }); },
   emptytrash: () => D.confirm('Empty Trash?', 'Everything in Trash will be deleted for good. This can’t be undone.', 'Delete for good', () => { const n = A.emptyTrash(); toast(`Deleted ${n} items`); }),
   roster: () => refreshRoster(true),
+  projectnotes: () => {
+    if (ui.editProjectNotes) void flush();
+    ui.editProjectNotes = ui.editProjectNotes ? null : ui.route.id;
+    render(true);
+    $(ui.editProjectNotes ? '[data-pnote]' : '[data-act="projectnotes"]').focus();
+  },
   projmenu: (el) => D.projectMenu(el.dataset.id), areamenu: (el) => D.areaMenu(el.dataset.id), headmenu: (el) => D.headingMenu(el.dataset.id, el.dataset.h),
 };
 
@@ -550,7 +598,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (mod && k === 'Enter' && (ui.openId || ui.sheetId)) { e.preventDefault(); ui.sheetId ? closeSheet() : closeInline(); return; }
-  if (typing) return;
+  if (typing || (e.target.closest('.project-notes, .project-add') && ['Enter', ' '].includes(k))) return;
   if (mod && k.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
   if (mod && k.toLowerCase() === 'k') { e.preventDefault(); doComplete(selection(), e.altKey ? 'cancelled' : 'completed'); return; }
   if (mod && k === '/') { e.preventDefault(); document.body.classList.toggle('noside'); $('.side').style.display = document.body.classList.contains('noside') ? 'none' : ''; return; }
