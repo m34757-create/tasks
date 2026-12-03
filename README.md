@@ -2,6 +2,13 @@
 
 A small, offline-capable task app for desktop and phone. The interface is a static site; task data, optional Markdown notes, attachments and roster snapshots remain in the user's Google account.
 
+## v1.4.0
+
+- A manual **Download backup ZIP** action in Settings replaces the Mac installer as the primary backup workflow. It packages current task records, linked Markdown notes, attachments, roster data and the matching application source. Every file and the final snapshot are verified before the download starts.
+- A simple synced **Shopping** section below Someday. Checking an item removes it without adding a completed task, Trash item or Undo history. Opaque deletion markers prevent stale devices from restoring purchased items.
+- Larger, bolder project group headings and larger progress icons.
+- The existing time layout remains in place while alternative layouts are reviewed.
+
 ## v1.3.0
 
 - Today, Upcoming, Roster, Anytime, Someday and Trash navigation. Legacy Inbox links redirect to Anytime; unassigned tasks remain available there. Legacy Logbook links redirect to Today without deleting completed records.
@@ -19,7 +26,9 @@ The existing Settings screen holds the authenticated Apps Script endpoint and se
 
 Backend installation and the private Drive folder layout are documented in [apps-script/README.md](apps-script/README.md). The backend preserves the existing task sync and AI relay. Notes and backups require its additional Drive permission.
 
-Download [backup/Tasks-Mac-Backup.zip](backup/Tasks-Mac-Backup.zip), unzip it on the Mac and open `Install-Tasks-Backup.command`. The installer requests the existing endpoint and secret, keeps the secret in Keychain, and verifies a complete initial backup before registering the hourly job. See [backup/README.md](backup/README.md) for status and recovery.
+Use **Settings → Backups → Download backup ZIP** to save a manual snapshot in your browser. Keep dated ZIPs on the Mac or an external drive. See [backup/README.md](backup/README.md) for contents, verification and recovery. The older Mac scripts are retained for existing installations and rollback, but are no longer the primary interface.
+
+Before publishing a source change, run `python3 scripts/package-source.py --version 1.4.0`. Upload the generated `backup/tasks-source.zip` to the private Tasks App **Source** folder as **Tasks-app-source.zip** and commit only the matching `backup/tasks-source.json` integrity metadata. The ZIP is ignored by Git and is read through the existing authenticated Drive backend when making a backup. The archive excludes its own generated outputs, old ZIP archives and runtime/private files. Its content fingerprint identifies the packaged source without a circular dependency on the containing Git commit.
 
 ## Validation
 
@@ -37,4 +46,6 @@ The private `Tasks App/Backups` folder contains the v1.2.1 source ZIP, the origi
 
 For an interface rollback, publish a new main-branch commit using the saved v1.2.1 tree. This preserves Git history. The browser database remains version 1, so the rollback app can still open existing task records. Keep the current task database when rolling back code; this preserves edits made after the checkpoint. If the backend itself needs rollback, the Apps Script deployment's version 1 remains available in Manage deployments.
 
-For data recovery, first preserve the current database and files. Restore a Mac snapshot into a new folder using the included recovery tool, then import its canonical `tasks.json` or recover selected Markdown/files. A checkpoint database is a point-in-time copy and should only replace current data deliberately. Code rollback and data recovery are separate operations.
+Before v1.4.0, the complete v1.3.0 source and database were also preserved in the private Backups folder. The Git checkpoint is `backup/pre-manual-zip-shopping-2026-12-03-v1.3.0`, commit `162386c449610fc0b8f552bcc44beedd3298d199`.
+
+For data recovery, first preserve the current database and files. Unzip a manual snapshot, read its recovery instructions, then import its canonical `tasks.json` or recover selected Markdown/files. Import merges records by ID; it is not an automatic replacement of the entire current database. A checkpoint database is a point-in-time copy and should only replace current data deliberately. Code rollback and data recovery are separate operations.

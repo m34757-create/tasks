@@ -2,10 +2,31 @@
 // which records history, an undo snapshot, marks records dirty for sync and persists.
 import * as db from './db.js';
 import { uid, clone, deepEqual } from './util.js';
+import { shoppingTombstone } from './merge.js';
 export const store = { recs: new Map(), listeners: new Set(), undo: [], device: 'this device', onDirty: () => {} };
 const strip = (r) => { const o = { ...r }; delete o._dirty; delete o._baseRev; delete o._base; return o; };
 export { strip };
-export async function init() { (await db.loadAll()).forEach(r => store.recs.set(r.id, r)); }
+function guardShoppingDeletion(record, previous = null) {
+  if (record.kind === 'shopping' && record.deleted) {
+    const marker = shoppingTombstone(record);
+    if (!deepEqual(strip(marker), strip(record))) marker._dirty = true;
+    return marker;
+  }
+  if (previous?.kind === 'shopping' && previous.deleted) {
+    // Even a stale remote/imported active copy cannot reopen a purchased item.
+    // Re-send the marker against the received revision without retaining its text.
+    return shoppingTombstone({ ...record, updatedAt: Math.max(record.updatedAt || 0, previous.updatedAt || 0), _dirty: true });
+  }
+  return record;
+}
+export async function init() {
+  const repaired = [];
+  for (const record of await db.loadAll()) {
+    const safe = guardShoppingDeletion(record); store.recs.set(safe.id, safe);
+    if (!deepEqual(record, safe)) repaired.push(safe);
+  }
+  if (repaired.length) await db.putMany(repaired);
+}
 export const get = (id) => { const r = store.recs.get(id); return r && !r.deleted ? r : null; };
 export const all = (kind) => [...store.recs.values()].filter(r => !r.deleted && (!kind || r.kind === kind));
 export function on(fn) { store.listeners.add(fn); return () => store.listeners.delete(fn); }
@@ -59,8 +80,8 @@ export function undo() {
   return u.label;
 }
 /** Apply records from sync without marking them dirty. */
-export function applyRemote(recs) { recs.forEach(r => store.recs.set(r.id, r)); persist(recs.map(r => r.id)); notify(); }
-export async function replaceAll(recs) { store.recs.clear(); recs.forEach(r => store.recs.set(r.id, r)); await db.putMany(recs); notify(); }
+export function applyRemote(recs) { recs.forEach(r => store.recs.set(r.id, guardShoppingDeletion(r, store.recs.get(r.id)))); persist(recs.map(r => r.id)); notify(); }
+export async function replaceAll(recs) { const guarded = recs.map(r => guardShoppingDeletion(r, store.recs.get(r.id))); store.recs.clear(); guarded.forEach(r => store.recs.set(r.id, r)); await db.putMany(guarded); notify(); }
 // Typing in a title or note is coalesced into one undo step and one history entry per editing session.
 const editSnaps = new Map();
 export function beginEdit(id) { if (!editSnaps.has(id) && store.recs.get(id)) editSnaps.set(id, clone(store.recs.get(id))); }

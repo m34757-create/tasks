@@ -17,13 +17,14 @@ import { splitTaskTitle, formatClockRange, formatClockTime } from './task-title.
 import * as Notes from './drive-notes.js';
 import { renderRosterView, refreshNotionRoster, onRosterView } from './roster-view.js';
 import { openTagManager, tagKey } from './tags.js';
+import * as Shopping from './shopping.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const day = () => todayStr(prefs().tz);
 export const isPhone = () => matchMedia('(max-width: 820px)').matches;
-const COLORS = { inbox: 'var(--c-inbox)', today: 'var(--c-today)', upcoming: 'var(--c-upc)', roster: 'var(--accent)', anytime: 'var(--c-any)', someday: 'var(--c-some)', logbook: 'var(--c-log)', trash: 'var(--c-trash)' };
-const LISTS = [['today', 'star', 'Today'], ['upcoming', 'cal', 'Upcoming'], ['roster', 'roster', 'Roster'], ['anytime', 'layers', 'Anytime'], ['someday', 'box', 'Someday'], ['trash', 'trash', 'Trash']];
+const COLORS = { inbox: 'var(--c-inbox)', today: 'var(--c-today)', upcoming: 'var(--c-upc)', roster: 'var(--accent)', anytime: 'var(--c-any)', someday: 'var(--c-some)', shopping: 'var(--accent)', logbook: 'var(--c-log)', trash: 'var(--c-trash)' };
+const LISTS = [['today', 'star', 'Today'], ['upcoming', 'cal', 'Upcoming'], ['roster', 'roster', 'Roster'], ['anytime', 'layers', 'Anytime'], ['someday', 'box', 'Someday'], ['shopping', 'shopping', 'Shopping'], ['trash', 'trash', 'Trash']];
 
 // Persist the sidebar width on this device.
 const widthKey = 'tasksSidebarWidth';
@@ -80,6 +81,7 @@ function readRoute() {
   let [, view = 'today', id = null] = (location.hash || '#/today').split('/');
   // Keep old links working after retiring Inbox and Logbook from navigation.
   if (view === 'inbox' || view === 'logbook') { view = view === 'inbox' ? 'anytime' : 'today'; id = null; history.replaceState(null, '', '#/' + view); }
+  if (view === 't' && (get(id) || store.recs.get(id))?.kind === 'shopping') { view = 'shopping'; id = null; history.replaceState(null, '', '#/shopping'); }
   ui.editProjectNotes = null;
   ui.revealHeadingId = null;
   const prevSheet = ui.sheetId;
@@ -88,6 +90,7 @@ function readRoute() {
     ui.sheetId = id; ui.sel = [id]; ui.anchor = id;
     if (ui.route.view === 't' || !ui.route.view) ui.route = { view: t && t.container?.type === 'project' ? 'project' : 'today', id: t?.container?.type === 'project' ? t.container.id : null };
   } else { ui.route = { view, id }; ui.sheetId = null; if (prevSheet) ui.sel = [prevSheet]; }
+  if (view === 'shopping') { ui.sel = []; ui.anchor = null; }
   ui.openId = null; V.keep.clear(); document.body.classList.remove('navopen');
   render(true);
   if (!ui.sheetId) { const r = $('.list'); if (r) r.scrollTop = 0; }
@@ -104,7 +107,13 @@ export function closeSheet() {
 
 // ---------------- render ----------------
 let holdTimer = null;
-const editing = () => { const a = document.activeElement; return a && a.matches && a.matches('.notes, .ttl, .ct, .askrow input, .dlg input:not([type=checkbox]), .dlg textarea, .set input:not([type=checkbox]):not([type=file]), .set textarea, [data-paste]'); };
+const editing = () => {
+  const a = document.activeElement; if (!a?.matches) return false;
+  // Keep shopping drafts stable, but an empty add field must not postpone sync.
+  if (a.matches('[data-shopping-new]')) return !!a.value;
+  if (a.matches('[data-shopping-title]')) return a.value !== get(a.dataset.shoppingTitle)?.title;
+  return a.matches('.notes, .ttl, .ct, .askrow input, .dlg input:not([type=checkbox]), .dlg textarea, .set input:not([type=checkbox]):not([type=file]), .set textarea, [data-paste]');
+};
 export function render(force = false) {
   // Don't rebuild the DOM under the user's fingers; re-render when they pause.
   if (!force && editing() && !ui.renderNow) { clearTimeout(holdTimer); holdTimer = setTimeout(() => render(), 1200); return; }
@@ -126,7 +135,7 @@ export function render(force = false) {
 export function autoGrow() { $$('textarea.notes, textarea.ttl').forEach(t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }); }
 addEventListener('resize', autoGrow);
 function countBadges() {
-  const d = day(); const td = V.today(d); return { inbox: V.inbox().length, today: td.day.length + td.evening.length, overdue: V.overdueCount(d) };
+  const d = day(); const td = V.today(d); return { inbox: V.inbox().length, today: td.day.length + td.evening.length, overdue: V.overdueCount(d), shopping: Shopping.shoppingItems().length };
 }
 document.addEventListener('click', event => {
   const toggle = event.target.closest('[data-collapse-area]');
@@ -146,8 +155,9 @@ function sidebar() {
     let n = '';
     if (k === 'inbox' && c.inbox) n = `<span class="n">${c.inbox}</span>`;
     if (k === 'today') n = (c.overdue ? `<span class="badge" title="${c.overdue} overdue">${c.overdue}</span>` : '') + (c.today ? `<span class="n">${c.today}</span>` : '');
-    h += `<a class="it ${on}" href="#/${k}" data-drop="${k}" style="--ic:${COLORS[k]}"><span style="color:${COLORS[k]}">${icon(ic)}</span><span>${lab}</span>${n}</a>`;
-    if (k === 'inbox' || k === 'someday') h += '<div class="gap" style="height:8px"></div>';
+    if (k === 'shopping' && c.shopping) n = `<span class="n">${c.shopping}</span>`;
+    h += `<a class="it ${on}" href="#/${k}" ${k === 'shopping' ? '' : `data-drop="${k}"`} style="--ic:${COLORS[k]}"><span style="color:${COLORS[k]}">${icon(ic)}</span><span>${lab}</span>${n}</a>`;
+    if (k === 'inbox' || k === 'shopping') h += '<div class="gap" style="height:8px"></div>';
   }
   h += '<h2 class="side-heading">Projects &amp; areas</h2>';
   const loose = V.projects(null);
@@ -188,7 +198,7 @@ function projLink(p) {
   return `<a class="it proj ${active ? 'on' : ''}" href="#/project/${p.id}" data-drop="project:${p.id}" title="${esc(progress)}" aria-label="${esc(p.title + ', ' + progress)}" ${active ? 'aria-current="page"' : ''}>${pie(pr.frac)}<span>${esc(p.title)}</span></a>`;
 }
 function topbar(title) {
-  return `<div class="topbar hide-desk"><button class="iconbtn" data-act="nav" aria-label="Lists">${icon('menu')}</button>${connectionIndicator()}<span class="sp"></span>${themeButton()}<button class="iconbtn" data-act="find" aria-label="Search">${icon('search')}</button><button class="iconbtn" data-act="undo" aria-label="Undo">${icon('undo')}</button></div>`;
+  return `<div class="topbar hide-desk"><button class="iconbtn" data-act="nav" aria-label="Lists">${icon('menu')}</button>${connectionIndicator()}<span class="sp"></span>${themeButton()}<button class="iconbtn" data-act="find" aria-label="Search">${icon('search')}</button>${ui.route.view === 'shopping' ? '' : `<button class="iconbtn" data-act="undo" aria-label="Undo">${icon('undo')}</button>`}</div>`;
 }
 function toolbar() {
   // Main actions live above the list. A phone's full-screen editor still needs
@@ -208,7 +218,7 @@ function scheduleMarkup(title, meta = '', parts = splitTaskTitle(title)) {
   return `<div class="task-schedule"><span class="task-time-cell" ${parts ? `title="${esc((parts.fixed ? 'Fixed · ' : '') + parts.originalTime)}"` : 'aria-hidden="true"'}>${parts ? esc(parts.time) : ''}</span><span class="meta">${meta}</span></div>`;
 }
 function bulkbar() {
-  if (ui.sel.length < 2) return '';
+  if (ui.sel.length < 2 || ui.route.view === 'shopping') return '';
   return `<div class="bulkbar" role="toolbar" aria-label="${ui.sel.length} selected"><button disabled style="font-weight:700">${ui.sel.length} selected</button><button data-act="when">${icon('cal')}When</button><button data-act="deadline">${icon('flag')}Deadline</button><button data-act="move">${icon('arrow')}Move</button><button data-act="tags">${icon('tag')}Tag</button><button data-act="complete">${icon('check')}Complete</button><button data-act="trash">${icon('trash')}Delete</button><button data-act="clearsel">${icon('x')}</button></div>`;
 }
 
@@ -271,6 +281,7 @@ function mainView() {
     case 'roster': body = listActions({create:false,selectionTools:false}) + renderRosterView(); break;
     case 'anytime': body = anytimeView(); break;
     case 'someday': body = simpleView('someday', 'box', 'Someday', 'Out of sight until you choose it. Dashed boxes mean “not committed”.', V.someday()); break;
+    case 'shopping': body = Shopping.renderShoppingView(); break;
     case 'logbook': body = logbookView(); break;
     case 'trash': body = trashView(); break;
     case 'project': body = projectView(r.id); break;
@@ -498,7 +509,7 @@ function select(id, { extend = false, toggle = false } = {}) {
   else { ui.sel = [id]; ui.anchor = id; }
   render(true); focusRow(id);
 }
-export function selection() { const s = ui.sel.filter(id => get(id)); return s.length ? s : (ui.openId ? [ui.openId] : ui.sheetId ? [ui.sheetId] : []); }
+export function selection() { if (ui.route.view === 'shopping') return []; const s = ui.sel.filter(id => get(id) && get(id).kind !== 'shopping'); return s.length ? s : (ui.openId ? [ui.openId] : ui.sheetId ? [ui.sheetId] : []); }
 export function openInline(id, { focusNote = true } = {}) {
   if (isPhone()) return openSheet(id);
   if (ui.openId && ui.openId !== id) closeInline(false);
@@ -513,6 +524,7 @@ export function closeInline(refocus = true) {
 
 // ---------------- commands ----------------
 export function newTaskHere(extra = {}) {
+  if (ui.route.view === 'shopping') { Shopping.focusShoppingInput(); return null; }
   const r = ui.route; const d = day(); let fields = { start: { kind: 'anytime' } };
   if (r.view === 'today') fields = { start: { kind: 'date', date: d }, container: { type: 'inbox' } };
   else if (r.view === 'project') fields = { container: { type: 'project', id: r.id }, start: { kind: 'anytime' } };
@@ -579,7 +591,7 @@ async function doTriage() {
 export const commands = {
   nav: () => document.body.classList.toggle('navopen'),
   askai: () => { E.commitEdits(); closeInline(false); openTaskAssistant(); },
-  new: () => isPhone() ? D.quickEntry({ inCurrentList: true }) : newTaskHere(), quick: () => D.quickEntry(), find: () => D.quickFind(),
+  new: () => ui.route.view === 'shopping' ? Shopping.focusShoppingInput() : isPhone() ? D.quickEntry({ inCurrentList: true }) : newTaskHere(), quick: () => ui.route.view === 'shopping' ? Shopping.focusShoppingInput() : D.quickEntry(), find: () => D.quickFind(),
   when: () => { const s = selection(); if (s.length) D.whenPicker(s); else toast('Select a task first'); },
   deadline: () => { const s = selection(); if (s.length) D.deadlinePicker(s); },
   move: () => { const s = selection(); if (s.length) D.movePicker(s); else toast('Select a task first'); },
@@ -694,19 +706,28 @@ document.addEventListener('keydown', (e) => {
   }
   if (mod && k === 'Enter' && (ui.openId || ui.sheetId)) { e.preventDefault(); ui.sheetId ? closeSheet() : closeInline(); return; }
   if (typing || (e.target.closest('button, a, summary') && ['Enter', ' '].includes(k))) return;
+  // Shopping has native checkbox behavior and its own item input. Task shortcuts
+  // must not create tasks, write completions, or undo unrelated task work here.
+  if (ui.route.view === 'shopping' && !ui.sheetId && !ui.gPending && k.toLowerCase() !== 'g' && !(mod && k === '/')) {
+    const checkbox = e.target.matches('[data-shopping-check]');
+    if (!mod && !e.altKey && (['n', 'N', 'q', 'Q'].includes(k) || (k === ' ' && !checkbox))) { e.preventDefault(); Shopping.focusShoppingInput(); }
+    else if (k === 'Enter' && checkbox) { e.preventDefault(); e.target.click(); }
+    else if ((mod && ['z', 'k'].includes(k.toLowerCase())) || ['Delete', 'Backspace'].includes(k)) e.preventDefault();
+    return;
+  }
   if (!mod && !e.altKey && e.shiftKey && k.toLowerCase() === 'a') { e.preventDefault(); commands.askai(); return; }
   if (mod && k.toLowerCase() === 'z') { e.preventDefault(); doUndo(); return; }
   if (mod && k.toLowerCase() === 'k') { e.preventDefault(); doComplete(selection(), e.altKey ? 'cancelled' : 'completed'); return; }
   if (mod && k === '/') { e.preventDefault(); document.body.classList.toggle('noside'); $('.side').style.display = document.body.classList.contains('noside') ? 'none' : ''; autoGrow(); return; }
   if (mod && (k === 'ArrowUp' || k === 'ArrowDown') && ui.sel.length === 1) { e.preventDefault(); const v = visibleIds(); const i = v.indexOf(ui.sel[0]); const j = k === 'ArrowUp' ? i - 1 : i + 1; if (j < 0 || j >= v.length) return; const key = ui.route.view === 'today' ? 'todayOrder' : 'order'; if (k === 'ArrowUp') A.reorder(ui.sel[0], v[j - 1], v[j], key); else A.reorder(ui.sel[0], v[j], v[j + 1], key); focusRow(ui.sel[0]); return; }
   if (mod || e.altKey) return;
-  if (ui.gPending) { ui.gPending = false; const m = { t: 'today', u: 'upcoming', r: 'roster', a: 'anytime', s: 'someday' }[k.toLowerCase()]; if (m) { e.preventDefault(); go(m); } return; }
+  if (ui.gPending) { ui.gPending = false; const m = { t: 'today', u: 'upcoming', r: 'roster', a: 'anytime', s: 'someday', b: 'shopping' }[k.toLowerCase()]; if (m) { e.preventDefault(); go(m); } return; }
   const v = visibleIds(); const cur = ui.sel[ui.sel.length - 1]; const i = v.indexOf(cur);
   switch (k) {
     case 'ArrowDown': case 'ArrowUp': { e.preventDefault(); if (ui.openId) closeInline(false); if (!v.length) return; const j = i < 0 ? 0 : Math.max(0, Math.min(v.length - 1, i + (k === 'ArrowDown' ? 1 : -1))); select(v[j], { extend: e.shiftKey }); return; }
     case 'Enter': if (ui.sel.length === 1) { e.preventDefault(); openInline(ui.sel[0]); } return;
     case ' ': case 'n': case 'N': e.preventDefault(); newTaskHere(); return;
-    case 'q': case 'Q': e.preventDefault(); D.quickEntry(); return;
+    case 'q': case 'Q': e.preventDefault(); commands.quick(); return;
     case '/': case 'f': e.preventDefault(); D.quickFind(); return;
     case 'x': commands.complete(); return;
     case 's': case 'S': e.preventDefault(); commands.when(); return;
@@ -772,6 +793,7 @@ function handleShare() {
 async function boot() {
   store.device = /Android/i.test(navigator.userAgent) ? 'Android phone' : /Mac/i.test(navigator.userAgent) ? 'Mac' : /Windows/i.test(navigator.userAgent) ? 'Windows PC' : 'this device';
   await init(); A.autoPurge();
+  Shopping.initShopping({ render });
   try { const p = JSON.parse(localStorage.getItem('plan') || 'null'); if (p?.day === day()) ui.plan = p; } catch {}
   on(() => render()); onSync(() => render()); Notes.onNotes(() => render()); onRosterView(() => render()); await Notes.initDriveNotes();
   const syncSoon = debounce(() => { if (!editing()) sync(); else syncSoon(); }, 2500);

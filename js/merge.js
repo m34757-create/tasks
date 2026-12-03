@@ -3,7 +3,21 @@
 // Nothing is thrown away: overlapping note edits are kept side by side and logged.
 import { deepEqual, clone } from './util.js';
 const META = new Set(['_dirty', '_baseRev', '_base', 'rev', 'updatedAt', 'createdAt', 'seed']);
+// Shopping purchases are final removals, not completed tasks. A tombstone keeps
+// only the fields needed to propagate that removal, never a cached item body.
+export function shoppingTombstone(record) {
+  const out = { id: record.id, kind: 'shopping', deleted: true, updatedAt: Number.isFinite(record.updatedAt) ? record.updatedAt : Date.now() };
+  if (record._baseRev !== undefined) out._baseRev = record._baseRev;
+  if (record._dirty !== undefined) out._dirty = record._dirty;
+  return out;
+}
 export function merge3(base, local, server, { now = Date.now(), device = 'this device' } = {}) {
+  if ([base, local, server].some(record => record?.kind === 'shopping') && [base, local, server].some(record => record?.deleted)) {
+    // A purchase wins over an offline rename on either device. Do not run the
+    // text-preserving task merger, which would put removed content in history.
+    const updatedAt = Math.max(0, ...[base, local, server].map(record => Number(record?.updatedAt) || 0));
+    return { merged: shoppingTombstone({ id: server.id || local.id || base?.id, updatedAt }), conflicts: [] };
+  }
   base = base || {}; const out = clone(server); const conflicts = [];
   const keys = new Set([...Object.keys(local), ...Object.keys(server)]);
   for (const k of keys) {
@@ -18,7 +32,8 @@ export function merge3(base, local, server, { now = Date.now(), device = 'this d
     else if (k === 'history') out.history = unionById(l || [], s || []).sort((x, y) => x.t - y.t).slice(-100);
     else { out[k] = clone(l); conflicts.push(k); }              // last writer (this device) wins, logged
   }
-  if (conflicts.length) {
+  if (out.kind === 'shopping') delete out.history;
+  else if (conflicts.length) {
     out.history = [...(out.history || []), { id: 'h' + now.toString(36) + Math.random().toString(36).slice(2, 6), t: now, who: 'sync', what: `Merged edits from two devices (${conflicts.join(', ')})` }].slice(-100);
   }
   return { merged: out, conflicts };

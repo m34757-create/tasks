@@ -551,6 +551,14 @@ h1.lt .hdrbtns .ic { width:16px; height:16px; }
 @media(prefers-reduced-motion:reduce) { .area-toggle .ic,.project-heading .heading-count { transition:none; } }
 
 .project-logged { margin-top:16px; }
+.snapshot-download { margin-top:8px; min-height:42px; padding-inline:16px; }
+.snapshot-download:disabled { opacity:.6; cursor:default; }
+.snapshot-status:empty { display:none; }
+.snapshot-status > p { margin-top:10px; }
+.snapshot-progress { display:block; width:100%; height:7px; margin:8px 0 12px; accent-color:var(--accent); }
+.snapshot-help { margin-top:12px; color:var(--sec); font-size:.8125rem; }
+.snapshot-help summary { cursor:pointer; width:fit-content; }
+.snapshot-help p { margin-top:8px; }
 
 /* Time is a quiet column after the task title and before the date. */
 .row.task-row { grid-template-columns:16px minmax(0,1fr) 19rem; gap:3px 10px; padding:5px 6px; min-height:32px; }
@@ -565,7 +573,11 @@ h1.lt .hdrbtns .ic { width:16px; height:16px; }
 .project-summary { font-size:.9375rem; line-height:1.45; color:var(--sec); margin:0 0 7px; max-width:70ch; }
 .compact-notes .note-control { display:inline-flex; align-items:center; gap:6px; min-height:28px; color:var(--sec); }
 .compact-notes .note-control:hover { color:var(--accent); }
-.list[data-view=project] h1.lt,.list[data-view=area] h1.lt { font-size:1.625rem; line-height:1.25; }
+.list[data-view=project] h1.lt,.list[data-view=area] h1.lt { font-size:2rem; font-weight:750; line-height:1.2; gap:12px; }
+.list[data-view=project] h1.lt > span:first-child > .pie,
+.list[data-view=area] h1.lt > span:first-child > .ic { width:34px; height:34px; }
+.sec > a { display:flex; align-items:center; gap:9px; min-width:0; font-size:1.25rem; font-weight:750; line-height:1.25; overflow-wrap:anywhere; }
+.sec > a > .pie,.sec > a > .ic { width:26px; height:26px; flex:none; }
 .tag-filters { margin:14px 0 12px; }
 .sidebar-status { margin-top:auto; padding:14px 3px 7px; }
 .side .foot { margin-top:0; gap:5px; }
@@ -612,6 +624,11 @@ h1.lt .hdrbtns .ic { width:16px; height:16px; }
   .list-actions-primary { min-width:0; flex-wrap:wrap; justify-content:flex-end; }
 }
 @media(max-width:820px) {
+  .list[data-view=project] h1.lt,.list[data-view=area] h1.lt { font-size:1.75rem; }
+  .list[data-view=project] h1.lt > span:first-child > .pie,
+  .list[data-view=area] h1.lt > span:first-child > .ic { width:30px; height:30px; }
+  .sec > a { font-size:1.125rem; gap:8px; }
+  .sec > a > .pie,.sec > a > .ic { width:24px; height:24px; }
   .list-actions { top:48px; margin-top:8px; padding:8px 0 10px; }
   .list-actions-secondary { flex:0; }
   .list-actions-secondary button:not([data-act=listnote]) { display:none; }

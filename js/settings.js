@@ -15,14 +15,16 @@ import * as Notes from './drive-notes.js';
 import { openTagManager } from './tags.js';
 import { refreshNotionRoster } from './roster-view.js';
 import { formatClockTime } from './task-title.js';
+import { downloadSnapshot, manualBackupState, onManualBackup, backupEligibility, getLastSnapshot } from './manual-backup.js';
 
 const $ = (s) => document.querySelector(s);
 const status = { sync: null, ai: null, roster: null, models: null };
+onManualBackup(() => { if (ui.route.view === 'settings') render(); });
 const TZS = ['Pacific/Auckland', 'Asia/Colombo', 'Australia/Sydney', 'Australia/Melbourne', 'Asia/Singapore', 'Asia/Dubai', 'Europe/London', 'America/Los_Angeles', 'UTC'];
 export function renderSettings() {
   const s = syncCfg(), a = aiCfg(), r = rosterCfg(), p = prefs(), w = Notes.workspaceConfig(); const rc = rosterCache();
-  const backup = w.lastBackup;
-  const backupTime = backup?.completedAt ? new Date(backup.completedAt).toLocaleString('en-NZ', { timeZone:p.tz, day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', hour12:true }) : '';
+  const backup = getLastSnapshot(), backupReady = backupEligibility(), backupProgress = manualBackupState;
+  const backupTime = backup?.preparedAt ? new Date(backup.preparedAt).toLocaleString('en-NZ', { timeZone:p.tz, day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', hour12:true }) : '';
   const workspaceUrl = /^https:\/\/drive\.google\.com\//.test(w.rootFolderUrl || '') ? w.rootFolderUrl : '';
   const st = (k) => status[k] ? `<div class="status ${status[k].ok ? 'ok' : 'bad'}">${esc(status[k].msg)}</div>` : '';
   const keyOnDevice = a.keys?.[a.provider];
@@ -34,21 +36,30 @@ export function renderSettings() {
   </div>
   <h2>Tags</h2>
   <div class="card"><p>Add your own tags, or rename and remove existing ones.</p><button class="btn sec" data-a="managetags">${icon('tag')}Manage tags</button></div>
-  <h2>Notes, files and backup</h2>
+  <h2>Notes and files</h2>
   <p>Keep optional Markdown notes and attachments together in your private Tasks App folder. You can open and edit a note from any list, task or subtask.</p>
   <div class="card">
     <div class="workspace-status"><b>${workspaceUrl ? 'Drive folder connected' : 'Connect your Drive folder'}</b>${workspaceUrl ? `<a href="${esc(workspaceUrl)}" target="_blank" rel="noopener">Open Tasks App folder</a>` : ''}</div>
     <p class="hint">${Notes.noteState.pending ? esc(Notes.noteState.pending + ' note(s) waiting to sync. ') : ''}${esc(Notes.noteState.error || (navigator.onLine ? 'Changes save on this device and sync when connected.' : 'Offline · your edits stay on this device until you reconnect.'))}</p>
     <details ${workspaceUrl ? '' : 'open'}><summary class="hint">Folder and roster connection</summary><label>Tasks App Drive folder (link or ID)</label><input class="field" data-w="rootFolderId" value="${esc(w.rootFolderId || '')}" placeholder="Paste your folder link, or leave blank to create one"><label>Notion roster snapshot in Drive (optional link or ID)</label><input class="field" data-w="rosterFileId" value="${esc(w.rosterFileId || '')}" placeholder="The private roster JSON file"><div class="rowf" style="margin-top:10px"><button class="btn" data-a="saveworkspace">${workspaceUrl ? 'Save connection' : 'Connect folder'}</button></div></details>
     <div class="rowf" style="margin-top:10px"><button class="btn sec" data-a="workspacecheck">Refresh connection</button><button class="btn ghost" data-a="openroster">Open roster</button></div>${st('workspace')}
-    <div class="hr"></div><b>Mac backup</b>
-    <p>${backupTime ? `Last successful Mac backup: <b>${esc(backupTime)}</b>. ${Number(backup.fileCount) || 0} files and ${Number(backup.taskCount) || 0} records.` : 'No successful Mac backup has been reported yet.'}</p>
-    <p class="hint">Install once on your Mac for hourly backups while you are logged in. Dated snapshots retain older versions, including files later deleted from Drive. The installer verifies the first backup before enabling the schedule.</p>
-    <a class="btn sec" href="backup/Tasks-Mac-Backup.zip" download="Tasks-Mac-Backup.zip">${icon('arrow')}Download Mac backup installer</a>
-    <p class="hint">Unzip the download and open Install-Tasks-Backup.command. Recovery and status tools are included.</p>
+  </div>
+  <h2>Backups</h2>
+  <div class="card snapshot-backup">
+    <b>A snapshot you can keep</b>
+    <p>Download one ZIP with your current tasks, notes, attachments, roster and app code. Keep dated copies on your Mac or an external drive.</p>
+    <button class="btn snapshot-download" data-a="downloadsnapshot" ${!backupReady.allowed || backupProgress.running ? 'disabled' : ''}>${icon('doc')}${backupProgress.running ? 'Preparing backup…' : 'Download backup ZIP'}</button>
+    <div class="snapshot-status" role="status" aria-live="polite">
+      ${backupProgress.running ? `<p>${esc(backupProgress.message || 'Preparing your snapshot…')}</p>${backupProgress.total ? `<progress class="snapshot-progress" max="${Math.max(1, Number(backupProgress.total) || 1)}" value="${Number(backupProgress.completed) || 0}" aria-label="Backup progress"></progress>` : ''}` : ''}
+      ${!backupProgress.running && !backupReady.allowed ? `<p class="hint">${esc(backupReady.reason)}</p>` : ''}
+      ${st('backup')}
+    </div>
+    ${backupTime ? `<p class="hint">Last ZIP prepared: <b>${esc(backupTime)}</b>. Check your browser downloads for ${esc(backup.filename || 'the snapshot ZIP')}.</p>` : ''}
+    <p class="hint">Keep Tasks open until the download starts. Earlier ZIPs stay available if a file is later deleted from Drive.</p>
+    <details class="snapshot-help"><summary>How to restore a backup</summary><p>Unzip a saved snapshot and open its README. Import its <b>tasks.json</b> using <b>Your data → Import JSON</b> below; notes and attachments are also included as files. Preserve your current data before restoring an older snapshot. Connection secrets and AI keys stay separate.</p></details>
   </div>
   <h2>Sync between your Mac and phone</h2>
-  <p>Your task data syncs through your Google account. These connection details are shared by your Mac, phone and backup installer.</p>
+  <p>Your task data syncs through your Google account. Use the same connection on your Mac and phone.</p>
   <div class="card">
     <label>Web app URL (ends in /exec)</label><input class="field" data-s="url" value="${esc(s.url || '')}" placeholder="https://script.google.com/macros/s/…/exec">
     <label>Secret (from the script’s log)</label><input class="field" data-s="secret" type="password" value="${esc(s.secret || '')}" autocomplete="off">
@@ -74,7 +85,7 @@ export function renderSettings() {
   <div class="card">
     <label>Roster Google Sheet link</label><input class="field" data-r="sheetUrl" value="${esc(r.sheetUrl || '')}" placeholder="https://docs.google.com/spreadsheets/d/…">
     <label>Tab name(s) — blank = first tab, * = all tabs, or “Week 49, Week 50”</label><input class="field" data-r="tab" value="${esc(r.tab || '')}">
-    <label>Your name as it appears in the roster (for a grid with one row per person)</label><input class="field" data-r="name" value="${esc(r.name || '')}" placeholder="e.g. Achira or A Dilanka">
+    <label>Your name as it appears in the roster (for a grid with one row per person)</label><input class="field" data-r="name" value="${esc(r.name || '')}" placeholder="Enter your roster name or initials">
     <label>Shift codes (optional): CODE=start-end, separated by commas</label><input class="field" data-r="codes" value="${esc(r.codes || '')}" placeholder="D=08:00-16:30, N=21:00-07:30, LD=08:00-22:00, OFF=off">
     <label>Layout</label><select class="field" data-r="layout"><option value="auto" ${r.layout === 'auto' ? 'selected' : ''}>Detect automatically</option><option value="table" ${r.layout === 'table' ? 'selected' : ''}>Table: one row per shift (Date, Start, End, Shift)</option><option value="grid" ${r.layout === 'grid' ? 'selected' : ''}>Grid: dates across the top, one row per person</option></select>
     <div class="rowf" style="margin-top:10px"><button class="btn" data-a="saveroster">Save and load</button>${rc?.fetchedAt ? `<span class="hint">${rc.events?.length || 0} shifts · loaded ${new Date(rc.fetchedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })} · layout: ${esc(rc.layout || '')}</span>` : ''}</div>${st('roster')}
@@ -95,12 +106,12 @@ export function renderSettings() {
   </div>
   <h2>Your data</h2>
   <div class="card">
-    <p>${all().length} items on this device. Export is your backup and your exit route.</p>
+    <p>${all().length} items on this device. Use the ZIP backup above for a full snapshot, or export the task data separately.</p>
     <div class="rowf"><button class="btn sec" data-a="export">${icon('doc')}Export JSON</button><button class="btn sec" data-a="exportmd">${icon('note')}Export Markdown</button><label class="btn sec" style="margin:0">${icon('arrow')}Import JSON<input type="file" accept=".json,application/json" data-a="import" hidden></label></div>
     <div class="rowf" style="margin-top:10px"><button class="btn ghost" data-a="signout" style="color:var(--red)">Remove all data from this device</button></div>
     <p class="hint" style="margin-top:6px">Removes tasks, keys and settings from this browser only. Your Google Sheet keeps everything.</p>
   </div>
-  <p class="hint" style="margin:24px 0">Tasks · v1.3.0 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
+  <p class="hint" style="margin:24px 0">Tasks · v1.4.0 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
 }
 function val(sel) { return $(sel)?.value?.trim() ?? ''; }
 document.addEventListener('change', async (e) => {
@@ -119,6 +130,18 @@ document.addEventListener('click', async (e) => {
   const a = b.dataset.a;
   if (a === 'managetags') { openTagManager(); return; }
   if (a === 'openroster') { go('roster'); return; }
+  if (a === 'downloadsnapshot') {
+    if (manualBackupState.running) return;
+    status.backup = null;
+    try {
+      const result = await downloadSnapshot();
+      status.backup = {ok:true, msg:`Your ZIP is ready and the download has started: ${result.filename}`};
+      toast('Backup ZIP download started');
+    } catch (err) {
+      status.backup = {ok:false, msg:err.message || 'The backup could not be completed. Please try again.'};
+    }
+    render(true); return;
+  }
   if (a === 'saveworkspace' || a === 'workspacecheck') {
     const parseId = value => { if (!value) return ''; const match = value.match(/(?:\/folders\/|\/d\/|[?&]id=)([A-Za-z0-9_-]+)/); return match ? match[1] : value; };
     const rootFolderId = parseId(val('[data-w="rootFolderId"]'));

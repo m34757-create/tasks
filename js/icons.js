@@ -17,6 +17,7 @@ const P = {
  plus: '<path d="M8 3v10M3 8h10"/>',
  arrow: '<path d="M3 8h10M9.5 4.5L13 8l-3.5 3.5"/>',
  tag: '<path d="M2 2.5h5.5L14 9l-5 5-6.5-6.5z"/><circle cx="5.2" cy="5.2" r=".9"/>',
+ shopping: '<path d="M1.5 2.5h2l1.6 7h7.3l1.5-5H4.1M5.1 9.5l-.5 2h8"/><circle cx="6" cy="13.5" r=".75" fill="currentColor"/><circle cx="11.5" cy="13.5" r=".75" fill="currentColor"/>',
  list: '<g stroke-width="1.1"><rect x="2" y="2.7" width="2.6" height="2.6" rx=".45"/><rect x="2" y="6.6" width="2.6" height="2.6" rx=".45"/><rect x="2" y="10.5" width="2.6" height="2.6" rx=".45"/><path d="M7 4h6.5M7 7.9h6.5M7 11.8h6.5"/></g>',
  chev: '<path d="M6 3.5L10.5 8 6 12.5"/>',
  note: '<path d="M3 2.5h7l3 3v8H3z"/><path d="M5.5 7.5h5M5.5 10h5"/>',

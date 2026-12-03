@@ -36,8 +36,12 @@
       "url": "./#/today"
     },
     {
-      "name": "Inbox",
-      "url": "./#/inbox"
+      "name": "Anytime",
+      "url": "./#/anytime"
+    },
+    {
+      "name": "Shopping",
+      "url": "./#/shopping"
     }
   ]
 }

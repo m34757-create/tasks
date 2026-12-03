@@ -113,7 +113,7 @@ export function quickEntry(pre = {}) {
 export function quickFind() {
   const d = dialog(`<input class="field" data-q placeholder="Search tasks, projects, or type a list name" autofocus aria-label="Search"><div data-res style="margin-top:6px"></div>`, { label: 'Quick Find' });
   const q = d.el.querySelector('[data-q]'), res = d.el.querySelector('[data-res]');
-  const nav = [['Today', 'today', 'star'], ['Upcoming', 'upcoming', 'cal'], ['Roster', 'roster', 'roster'], ['Anytime', 'anytime', 'layers'], ['Someday', 'someday', 'box'], ['Trash', 'trash', 'trash'], ['Settings', 'settings', 'gear']];
+  const nav = [['Today', 'today', 'star'], ['Upcoming', 'upcoming', 'cal'], ['Roster', 'roster', 'roster'], ['Anytime', 'anytime', 'layers'], ['Someday', 'someday', 'box'], ['Shopping', 'shopping', 'shopping'], ['Trash', 'trash', 'trash'], ['Settings', 'settings', 'gear']];
   const draw = () => {
     const s = q.value.trim(); let h = '';
     const navs = nav.filter(n => !s || n[0].toLowerCase().startsWith(s.toLowerCase()));
@@ -356,6 +356,6 @@ export function sourceDialog(id) {
   };
 }
 export function help() {
-  const rows = [['N / Space', 'New task'], ['Q', 'Quick Entry'], ['/ or F', 'Quick Find'], ['↑ ↓ (⇧ to extend)', 'Select'], ['Return', 'Open'], ['Esc', 'Close'], ['⌘/Ctrl+Return', 'Save and close'], ['X or ⌘/Ctrl+K', 'Complete'], ['S · D · M · #', 'When · Deadline · Move · Tags'], ['T · E · R · O', 'Today · Evening · Anytime · Someday'], ['[ ]', 'Start date −1 / +1 day'], ['⌘/Ctrl+↑↓', 'Reorder'], ['A', 'Ask AI about the selected task'], ['Shift+A', 'Add, edit, or remove tasks with AI'], ['G then I/T/U/A/S/L', 'Go to a list'], ['⌘/Ctrl+Z', 'Undo'], ['Delete', 'Move to Trash']];
+  const rows = [['N / Space', 'New task'], ['Q', 'Quick Entry'], ['/ or F', 'Quick Find'], ['↑ ↓ (⇧ to extend)', 'Select'], ['Return', 'Open'], ['Esc', 'Close'], ['⌘/Ctrl+Return', 'Save and close'], ['X or ⌘/Ctrl+K', 'Complete'], ['S · D · M · #', 'When · Deadline · Move · Tags'], ['T · E · R · O', 'Today · Evening · Anytime · Someday'], ['[ ]', 'Start date −1 / +1 day'], ['⌘/Ctrl+↑↓', 'Reorder'], ['A', 'Ask AI about the selected task'], ['Shift+A', 'Add, edit, or remove tasks with AI'], ['G then T/U/R/A/S', 'Today / Upcoming / Roster / Anytime / Someday'], ['G then B', 'Shopping'], ['N / Q in Shopping', 'Add a shopping item'], ['⌘/Ctrl+Z', 'Undo'], ['Delete', 'Move to Trash']];
   dialog(`<h4>Keyboard shortcuts</h4>${rows.map(r => `<div class="opt" style="cursor:default"><span class="kbd">${r[0]}</span><span class="k" style="color:var(--text);font-size:13px">${r[1]}</span></div>`).join('')}`, { label: 'Shortcuts' });
 }

@@ -1,78 +1,43 @@
-# Tasks backups on your Mac
+# Manual Tasks snapshot backups
 
-This is the installer for an independent, versioned copy of your Tasks project in Google Drive. **Creating or downloading these files does not install a backup job.** Run the installer on the Mac once; it verifies a complete first snapshot before enabling the hourly schedule.
+Open **Tasks → Settings → Backups → Download backup ZIP**. Keep the app open until the download starts, then keep the dated ZIP on your Mac or an external drive. Repeat whenever you want a new recovery point. This download is an ordinary archive: there is no installer or scheduled job to run.
 
-## Install
+## What the snapshot contains
 
-1. Download and unzip the complete **Tasks Mac Backup** package on your Mac. Keep its files together.
-2. Double-click **Install-Tasks-Backup.command**. It opens Terminal and runs as your usual Mac account; it does not need administrator access.
-3. Paste the Google Apps Script web app URL from **Tasks → Settings → Sync**. Choose the default `~/Tasks Backups` destination, or another local folder outside Google Drive and iCloud Drive.
-4. Paste your existing Tasks sync secret at the password prompt. The secret is stored in your login Keychain. It is not saved in the scripts, configuration, logs, or command history.
-5. Leave the first backup running until you see **“Installed. A complete, verified snapshot exists and hourly backups are enabled.”** A connection or export error prevents the schedule from being enabled and explains the problem.
+- `tasks.json`: the canonical synced records, including projects, tasks, subtasks, list notes, tags and active Shopping items. Minimal deletion markers are retained so synchronization can keep removed items removed.
+- `settings.json`: selected display and time-zone preferences, roster connection information, the AI provider/model and the sync endpoint for reference. Reapply these settings after a complete rebuild.
+- Current Markdown notes, attachments and the private roster snapshot from the configured Tasks App folder, with file IDs and original paths recorded in the manifest.
+- The current app source, including the frontend and Google Apps Script backend source, identified by a content fingerprint.
+- A manifest with sizes and SHA-256 checksums, plus recovery instructions.
 
-The Drive notes/backup extension must already be installed in your Google Apps Script backend. An older backend cannot provide the workspace inventory; the installer reports this instead of creating a misleading empty backup.
+Existing **Backups**, **Source** and **Tools** folders are excluded from the current-data download so old archives do not recursively enter every new snapshot. The matching app source is read separately from the private `Source/Tasks-app-source.zip` package in your Tasks App folder and checked against the release's public integrity metadata. The full source ZIP is not hosted on the public app site. Connection secrets and provider API keys are excluded. Keep these credentials separately so a recovered installation can reconnect.
 
-If macOS opens a `.command` file as text, open Terminal, type `chmod +x `, drag the extracted `.command` files into the window, and press Return. Then double-click the installer again. Only run the package you downloaded from your own Tasks project.
+Native Google Sheets are exported with worksheet names, values and formulas. Native Docs and Slides are exported as PDFs. Raw Markdown, images and other supported files retain their bytes. Unsupported native file types and files above the backend's 20 MB limit fail visibly; they are not silently omitted.
 
-## What runs
+## When a backup is complete
 
-- An hourly per-user LaunchAgent, `com.tasksapp.backup`, while you are logged in. It also runs at login. A sleeping or powered-off Mac cannot create a new backup; missed intervals are coalesced when macOS resumes the job.
-- A private copy of every supported file under your configured **Tasks App** Drive folder: Markdown notes, images and other attachments, source-code archives, and existing checkpoints.
-- A canonical `tasks.json` export of the synced task records, including task/list details and linked-file metadata.
-- Native Google Sheets are exported as `.spreadsheet.json` containing worksheet names, cell values and formulas. These snapshots preserve the task database contents. Native Docs and Slides, if placed in this folder, are exported as PDF; they do not preserve the original editable Google document structure. Raw files are stored byte for byte.
-- Drive native Apps Script projects and shortcuts are unsupported by the export service and cause a visible backup failure. Keep the actual script project outside the Tasks App folder and save its `.gs` source and manifest there as ordinary files. Do not assume the job backed up a file it could not export.
-- The current service supports at most 5,000 files and 20 MB per raw file. An unsupported or oversized file fails the backup explicitly. Previous snapshots remain usable.
+The full ZIP requires an online connection and a configured Drive workspace. The app first finishes pending edits, then verifies the task export and each downloaded file. It checks the task revision, source bundle and Drive inventory again before preparing the ZIP. If files change during the process, it stops with a message so you can retry from a consistent state.
 
-The job uses built-in macOS tools: JavaScript for Automation, Keychain, `curl`, `shasum` and `launchd`. No Homebrew, Python or Node installation is required. It sends authenticated, read-only export requests to your existing Google Apps Script, plus a completion timestamp/count after a verified local backup. It does not upload backup contents or local filesystem paths to the app.
+**Last ZIP prepared** records when the app prepared the archive and started the browser download. Check your browser's Downloads list to confirm it was saved. Earlier ZIPs are never changed by a later backup. Keep more than one dated copy so you can recover from an accidental deletion that happened before the latest snapshot.
 
-## How recovery survives a Drive deletion
+If you are offline, **Your data → Export JSON** remains available for the task records on that device; it does not include all Drive file bytes or app source.
 
-Backups are snapshots, not a mirror. When a file disappears from Drive, the next snapshot records that state while all earlier snapshots and their file contents remain on the Mac. The job never propagates a remote deletion to saved versions.
+## Restore data
 
-File contents are stored once per SHA-256 checksum under `objects/`; each dated snapshot records the exact versions it references. Unchanged files are reused only after checking their local size and checksum. A new or changed download is verified against the server checksum before use. The job compares the Drive inventory and task revision again at the end, so edits during a run cause a retry on the next scheduled run instead of a “complete” mixed snapshot.
+1. Preserve your current tasks and files before restoring an older snapshot.
+2. Unzip the snapshot into a new folder and read the included README and manifest.
+3. In Tasks → Settings → Your data, choose **Import JSON** and select the saved `tasks.json`. Import merges by record ID and can replace the current version of an existing record. It does not automatically remove newer records that are absent from the snapshot.
+4. Restore deleted Drive files from Drive Trash where possible, because this keeps their IDs. For permanently deleted files, use the recovered file copies. A Markdown note can also be restored through the app's note recovery control. Attach recovered files again through the relevant note if a new Drive file ID is needed.
+5. Let synchronization finish and check the recovered tasks and notes before continuing normal use.
 
-No snapshot or file version is automatically deleted. Check storage periodically; old snapshots can be copied to an external drive. **Keep the entire `Tasks Backups` folder together, including `objects/`.** Individual snapshot folders are not self-contained until recovered/exported with the supplied restore command.
+Shopping has no completed-item log in the app. A snapshot made before an item was ticked may still contain that active item; historical snapshots remain snapshots of their original state.
 
-## Check the job
+## Restore code
 
-The installer opens `~/Library/Application Support/Tasks Backup`, containing these controls:
+The source package includes the complete frontend and backend source. Restore through a new Git commit to preserve project history, and deploy the selected backend only if needed. Keep the current data when rolling back an interface change. Connection secrets and provider API keys need to be configured separately after a complete service rebuild.
 
-| Control | Result |
-| --- | --- |
-| `Check-Tasks-Backup.command` | Shows whether the schedule is loaded, the last successful backup, any current error, snapshot count and local destination. |
-| `Run-Tasks-Backup.command` | Attempts a new backup immediately. |
-| `Restore-Tasks-Backup.command` | Lets you choose a snapshot and creates a verified recovery copy in a new folder. |
-| `Stop-Tasks-Backup.command` | Stops hourly backups. It preserves snapshots, configuration and the Keychain entry. |
+## Maintain the source package when releasing the app
 
-Local `status.json` is the authoritative result for this Mac. The app can show the reported last successful Mac backup; a report can lag if the internet connection fails after the local snapshot was finalized. The installer does not claim success merely because the schedule was registered.
+Run `python3 scripts/package-source.py --version VERSION` after source changes. Upload the generated `backup/tasks-source.zip` to the private Tasks App **Source** folder as **Tasks-app-source.zip**, replacing the current package after preserving the previous release. Publish the matching `backup/tasks-source.json` with the app. The generated ZIP is ignored by Git and must remain in the private Drive folder; an absent or mismatched package stops a full snapshot with a visible error.
 
-The job cannot capture browser changes that have not yet synced to Drive. Open Tasks online and let its sync finish before relying on a new backup to contain recent edits. When the Mac is offline or its login Keychain is locked, the job records a failure and retains previous snapshots. The next scheduled run tries again.
-
-## Recover a deleted note, image or file
-
-1. Run **Restore-Tasks-Backup.command**.
-2. Select a snapshot from before the deletion. Snapshot names are UTC timestamps, newest first.
-3. Select a destination. The tool creates a new `Tasks-Recovered-…` folder and verifies every saved file. It never overwrites the live app or Drive files.
-4. Open the recovered **Drive files** folder and find the note or attachment. The saved manifest maps each file to its original Drive ID and path. Very deeply nested paths are recovered under **Long paths** so they fit macOS limits; `recovery-map.json` records every original and recovered path.
-5. If the item is still in **Google Drive Trash**, restore it there to preserve its file ID and existing links. For a permanently deleted file, upload the recovered copy to the Tasks App folder and reconnect it to the task. A new upload has a new Drive ID.
-
-For a task database recovery, first export the current app state, then use **Tasks → Settings → Import JSON** with the recovered `tasks.json`. Import merges by task ID and can replace current record versions; choose the snapshot deliberately. A raw Google Sheet data recovery is also available in the `.spreadsheet.json` exports, which contain values and formulas for each tab.
-
-You can copy the recovered folder to an external disk as a self-contained archive. The original versioned backup remains unchanged.
-
-## Change or remove the setup
-
-Run the installer again to change the destination, endpoint, or secret. It must complete a backup with the new configuration before registering the new schedule. To pause indefinitely, use **Stop-Tasks-Backup.command**. To remove the saved secret later, delete **Tasks Mac backup sync secret** from Keychain Access; do this only after stopping the schedule.
-
-Configuration and helper files are in `~/Library/Application Support/Tasks Backup`. The LaunchAgent is `~/Library/LaunchAgents/com.tasksapp.backup.plist`. Existing backup history is never removed by the stop command.
-
-## Verification and limits
-
-The shared protocol/path validators and snapshot/recovery logic have automated tests. Shell scripts are syntax checked. Installation, Keychain access, JXA/Foundation bridging, launchd scheduling and a real recovery must still be verified on a Mac; they cannot be executed by the Linux development environment. The first-run verification is a mandatory installation gate for that reason.
-
-### Primary references
-
-- Apple: [Creating Launch Daemons and Agents](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingLaunchdJobs.html).
-- Apple open source: [launchd.plist manual](https://github.com/apple-oss-distributions/launchd/blob/main/man/launchd.plist.5), including `RunAtLoad` and `StartInterval`.
-- Apple open source: [security command help](https://github.com/apple-oss-distributions/Security/blob/main/SecurityTool/macOS/security.c), including the final `-w` password prompt and trusted-tool access.
-- Apple: [NSData](https://developer.apple.com/documentation/Foundation/NSData) for binary decoding and atomic file writes.
+The older hourly Mac helper remains documented in [MAC-LEGACY.md](MAC-LEGACY.md) for existing installations. The manual ZIP feature does not install, enable or depend on that helper.
