@@ -223,3 +223,10 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background
 body.resizing-columns { cursor: col-resize; user-select: none; }
 .briefing { background: var(--card); }
 @media (max-width: 820px) { .column-divider { display: none; } }
+
+.area-header { display: flex; align-items: center; flex: none; margin-top: 6px; }
+.area-header .it { flex: 1; min-width: 0; }
+.area-toggle { width: 28px; min-height: 34px; flex: none; color: var(--sec); border-radius: 6px; font-size: 18px; }
+.area-toggle:hover { background: var(--sel); color: var(--text); }
+.area-projects { flex: none; padding-left: 12px; }
+.area-projects[hidden] { display: none; }

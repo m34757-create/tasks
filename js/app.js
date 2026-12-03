@@ -111,6 +111,16 @@ export function autoGrow() { $$('textarea.notes, textarea.ttl').forEach(t => { t
 function countBadges() {
   const d = day(); const td = V.today(d); return { inbox: V.inbox().length, today: td.day.length + td.evening.length, overdue: V.overdueCount(d) };
 }
+document.addEventListener('click', event => {
+  const toggle = event.target.closest('[data-collapse-area]');
+  if (!toggle) return;
+  const id = toggle.dataset.collapseArea;
+  const collapsed = new Set(prefs().collapsedAreas || []);
+  collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
+  setPrefs({ collapsedAreas: [...collapsed] });
+  render(true);
+  $('[data-collapse-area="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
+});
 function sidebar() {
   const c = countBadges(); const r = ui.route;
   let h = '<nav class="side" aria-label="Lists">';
@@ -126,8 +136,11 @@ function sidebar() {
   const loose = V.projects(null);
   for (const p of loose) h += projLink(p, 0);
   for (const a of V.areas()) {
-    h += `<a class="it area ${r.view === 'area' && r.id === a.id ? 'on' : ''}" href="#/area/${a.id}" data-drop="area:${a.id}"><span style="color:var(--sec)">${icon('box')}</span><span>${esc(a.title)}</span></a>`;
+    const collapsed = (prefs().collapsedAreas || []).includes(a.id);
+    h += `<div class="area-header"><button class="area-toggle" data-collapse-area="${esc(a.id)}" aria-label="${esc((collapsed ? 'Expand ' : 'Collapse ') + a.title)}" aria-expanded="${!collapsed}" aria-controls="area-projects-${esc(a.id)}"><span aria-hidden="true">${collapsed ? '▸' : '▾'}</span></button><a class="it area ${r.view === 'area' && r.id === a.id ? 'on' : ''}" href="#/area/${a.id}" data-drop="area:${a.id}"><span style="color:var(--sec)">${icon('box')}</span><span>${esc(a.title)}</span></a></div>`;
+    h += `<div id="area-projects-${esc(a.id)}" class="area-projects" ${collapsed ? 'hidden' : ''}>`;
     for (const p of V.projects(a.id)) h += projLink(p, 1);
+    h += '</div>';
   }
   const s = syncState; const sc = !syncCfg().url ? 'off' : s.status === 'ok' ? 'ok' : s.status === 'error' ? 'err' : s.status === 'syncing' ? 'busy' : 'off';
   const st = !syncCfg().url ? 'Not syncing' : s.status === 'ok' ? 'Synced' : s.status === 'syncing' ? 'Syncing…' : s.status === 'offline' ? 'Offline' : s.status === 'error' ? 'Sync error' : 'Sync';
