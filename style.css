@@ -552,39 +552,40 @@ h1.lt .hdrbtns .ic { width:16px; height:16px; }
 
 .project-logged { margin-top:16px; }
 
-/* Clock prefixes are a presentation of the original title, never a scheduling edit. */
-:root {
-  --task-time-blue:light-dark(#2474b2,#8dc3f0);
-  --task-time-green:light-dark(#4c7b2e,#aad17e);
-  --task-timed-text:light-dark(#686c74,#bec3cc);
-  --task-timed-panel:light-dark(#f4f4f6,#292d34);
-}
-.task-time { color:var(--task-time-blue); white-space:nowrap; font-variant-numeric:tabular-nums; font-weight:500; }
-.task-time.is-fixed { color:var(--task-time-green); }
-.task-timed-text { color:var(--task-timed-text); min-width:0; overflow-wrap:anywhere; }
-.fixed-time-label { display:inline-block; margin-left:7px; font-size:.75rem; font-weight:500; color:var(--task-time-green); vertical-align:1px; }
-.row.task-timed { background:var(--task-timed-panel); padding:8px 10px; border:0; border-radius:8px; }
-.task-timed:has(+ .task-timed) { border-bottom-left-radius:0; border-bottom-right-radius:0; }
-.task-timed + .task-timed { border-top-left-radius:0; border-top-right-radius:0; }
-.row:not(.task-timed) + .task-timed,.task-timed + .row:not(.task-timed) { margin-top:7px; }
-.task-timed > .task-content { display:grid; grid-template-columns:max-content minmax(0,1fr); column-gap:7px; }
-.task-timed .task-title-line,.task-timed .t { display:contents; }
-.task-timed .task-time { grid-column:1; grid-row:1; line-height:1.35; cursor:text; }
-.task-timed .task-timed-text { grid-column:2; grid-row:1; line-height:1.35; cursor:text; }
-.task-timed .task-context { grid-column:2; margin-top:2px; color:var(--task-timed-text); }
-.task-timed.sel { background:var(--sel); }
-.task-timed:hover:not(.sel) { background:color-mix(in srgb,var(--task-timed-panel) 94%,var(--text)); }
-.task-timed.done .task-time,.task-timed.done .task-timed-text,.task-timed.cancelled .task-time,.task-timed.cancelled .task-timed-text { color:var(--ter); text-decoration:line-through; }
-.task-timed.done .fixed-time-label,.task-timed.cancelled .fixed-time-label { color:inherit; }
+/* Time is a quiet column after the task title and before the date. */
+.row.task-row { grid-template-columns:16px minmax(0,1fr) 19rem; gap:3px 10px; padding:5px 6px; min-height:32px; }
+.row.task-row.has-context { min-height:43px; }
+.task-schedule { grid-column:3; grid-row:1; display:grid; grid-template-columns:9rem minmax(0,1fr); gap:12px; min-width:0; padding-top:2px; align-items:baseline; }
+.task-time-cell { color:var(--sec); text-align:right; font-size:.8125rem; line-height:1.35; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.task-schedule > .meta { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:baseline; gap:3px 8px; overflow:visible; min-width:0; padding:0; font-size:.8125rem; line-height:1.35; }
+.task-schedule .chip,.task-schedule .due { white-space:normal; text-align:right; max-width:100%; font-size:inherit; }
+.task-schedule .due .ic { flex:none; }
+.task-timed.done .task-time-cell,.task-timed.cancelled .task-time-cell { color:var(--ter); text-decoration:line-through; }
+.compact-notes { margin:7px 0 12px; }
+.project-summary { font-size:.9375rem; line-height:1.45; color:var(--sec); margin:0 0 7px; max-width:70ch; }
+.compact-notes .note-control { display:inline-flex; align-items:center; gap:6px; min-height:28px; color:var(--sec); }
+.compact-notes .note-control:hover { color:var(--accent); }
+.list[data-view=project] h1.lt,.list[data-view=area] h1.lt { font-size:1.625rem; line-height:1.25; }
+.tag-filters { margin:14px 0 12px; }
+.sidebar-status { margin-top:auto; padding:14px 3px 7px; }
+.side .foot { margin-top:0; gap:5px; }
+.side .foot .settings-link { flex:0; width:34px; padding:6px; justify-content:center; }
+.side .foot .theme-toggle { flex:none; }
+.syncdot { min-height:32px; font-size:.75rem; gap:7px; text-align:left; }
+.syncdot > .ic { width:14px; height:14px; }
+.syncdot.ok > .ic { color:var(--ok); }
+.syncdot.err > .ic { color:var(--red); }
+.syncdot.off > .ic { color:var(--warn); }
+.syncdot.busy > .ic { color:var(--accent); animation:pulse 1.2s infinite; }
 
-/* Keep the important commands beside the work, rather than at the window edge. */
+/* Main actions stay directly above the tasks. */
 .list { padding-bottom:44px; }
-.list-actions { position:sticky; top:0; z-index:7; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 14px; padding:10px 0 12px; margin:10px 0 12px; background:var(--bg); border-bottom:1px solid var(--line2); }
-.list-actions-secondary,.list-actions-primary { display:flex; align-items:center; gap:4px; }
+.list-actions { position:sticky; top:0; z-index:7; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px; padding:8px 0 10px; margin:8px 0 10px; background:var(--bg); border-bottom:1px solid var(--line2); }
+.list-actions-secondary,.list-actions-primary { display:flex; align-items:center; gap:3px; }
 .list-actions-primary { gap:8px; margin-left:auto; }
-.list-actions button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:40px; padding:0 11px; border-radius:8px; font-size:.875rem; line-height:1.25; white-space:nowrap; }
+.list-actions button { display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:38px; padding:0 10px; border-radius:8px; font-size:.875rem; line-height:1.25; white-space:nowrap; }
 .list-actions button .ic { width:18px; height:18px; }
-.list-actions-secondary button { color:var(--sec); padding-inline:8px; }
+.list-actions-secondary button { color:var(--sec); padding-inline:7px; }
 .list-actions-secondary button:hover { background:var(--side); color:var(--text); }
 .list-actions .new-task-button { border:1px solid var(--line); background:var(--card); color:var(--text); font-weight:500; padding-inline:13px; }
 .list-actions .new-task-button .ic { color:var(--accent); }
@@ -592,35 +593,76 @@ h1.lt .hdrbtns .ic { width:16px; height:16px; }
 .list-actions .ask-ai-button { min-width:112px; padding-inline:16px; background:var(--ink,var(--accent)); color:#fff; font-weight:650; box-shadow:0 2px 5px color-mix(in srgb,var(--ink,var(--accent)) 20%,transparent); }
 .list-actions .ask-ai-button:hover { filter:brightness(1.09); }
 .list-actions .ask-ai-button .ic { width:20px; height:20px; }
-.tag-filters + .list-actions { margin-top:-8px; }
+.tag-filters + .list-actions { margin-top:0; }
 .bulkbar { bottom:18px; }
 #toasts { bottom:22px; }
-@container task-list (max-width:38rem) {
+@container task-list (max-width:54rem) {
   .list-actions-secondary button span { display:none; }
   .list-actions-secondary button { width:34px; padding-inline:0; }
 }
+@container task-list (max-width:42rem) {
+  .row.task-row { grid-template-columns:18px minmax(0,1fr); }
+  .task-schedule { grid-column:2; grid-row:2; display:flex; flex-wrap:wrap; gap:4px 14px; padding:0; }
+  .task-time-cell { text-align:left; }
+  .task-time-cell:empty,.task-schedule:has(.task-time-cell:empty):has(.meta:empty) { display:none; }
+  .task-schedule > .meta { justify-content:flex-start; }
+  .task-schedule .chip,.task-schedule .due { text-align:left; }
+}
 @container task-list (max-width:24rem) {
-  .list-actions-secondary { flex:1 0 100%; }
-  .list-actions-primary { flex:1; min-width:0; flex-wrap:wrap; justify-content:flex-end; }
-  .task-timed > .task-content { grid-template-columns:minmax(0,1fr); }
-  .task-timed .task-time { grid-column:1; grid-row:1; font-size:.875rem; margin-bottom:3px; }
-  .task-timed .task-timed-text { grid-column:1; grid-row:2; }
-  .task-timed .task-context { grid-column:1; }
+  .list-actions-primary { min-width:0; flex-wrap:wrap; justify-content:flex-end; }
 }
 @media(max-width:820px) {
   .list-actions { top:48px; margin-top:8px; padding:8px 0 10px; }
-  .list-actions-secondary { display:none; }
-  .list-actions-primary { width:100%; justify-content:flex-end; }
-  .list-actions button { min-height:44px; padding-inline:14px; }
-  .list-actions .ask-ai-button { min-width:122px; }
-  .row.task-timed { padding:9px 10px; }
-  .task-timed > .task-content { grid-template-columns:max-content minmax(0,1fr); }
-  .task-timed .task-time { grid-column:1; grid-row:1; font-size:.875rem; margin:2px 0 0; }
-  .task-timed .task-timed-text { grid-column:2; grid-row:1; font-size:.9375rem; }
-  .task-timed .task-context { grid-column:2; font-size:.75rem; }
+  .list-actions-secondary { flex:0; }
+  .list-actions-secondary button:not([data-act=listnote]) { display:none; }
+  .list-actions-secondary button span { display:none; }
+  .list-actions-primary { flex:1; min-width:0; justify-content:flex-end; }
+  .list-actions button { min-height:44px; padding-inline:13px; }
+  .list-actions-secondary button { width:40px; padding:0; }
+  .list-actions .ask-ai-button { min-width:118px; }
+  .row.task-row { min-height:40px; padding-block:6px; }
+  .row.task-row.has-context { min-height:48px; }
+  .topbar .syncdot { padding:0 3px; max-width:47vw; }
+  .topbar .syncdot span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .bulkbar { bottom:calc(18px + env(safe-area-inset-bottom)); }
   #toasts { bottom:calc(22px + env(safe-area-inset-bottom)); }
 }
+
+/* The Notion roster keeps unknown days distinct from confirmed time off. */
+.roster-view { margin-top:12px; }
+.roster-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin:8px 0 18px; }
+.roster-header p { margin:0; color:var(--sec); font-size:.875rem; }
+.roster-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.roster-actions .btn.sec { margin:0; padding:0 12px; border:0; font-weight:500; }
+.roster-status,.roster-freshness { color:var(--sec); font-size:.8125rem; line-height:1.5; }
+.roster-status { margin:8px 0; }
+.roster-section { margin:24px 0 30px; }
+.roster-section-title { display:flex; align-items:baseline; gap:10px; font-size:1rem; margin:0 0 10px; padding-bottom:8px; border-bottom:1px solid var(--line); color:var(--text); }
+.roster-days,.roster-oncalls { display:grid; gap:8px; }
+.roster-day,.roster-call { padding:12px 14px; border:1px solid var(--line2); border-radius:8px; background:var(--card); }
+.roster-day.is-today { border-color:color-mix(in srgb,var(--accent) 30%,var(--line)); }
+.roster-day.is-missing { background:transparent; border-style:dashed; }
+.roster-day-head { display:flex; flex-wrap:wrap; align-items:center; gap:7px 12px; margin-bottom:7px; }
+.roster-day-head h3 { margin:0; font-size:.9375rem; font-weight:600; }
+.roster-source-link { margin-left:auto; color:var(--sec); font-size:.75rem; text-decoration:none; }
+.roster-source-link:hover { color:var(--accent); text-decoration:underline; }
+.roster-duty { display:grid; grid-template-columns:25px minmax(0,1fr); gap:10px; padding:3px 0; align-items:baseline; }
+.roster-duty-label { color:var(--ter); font-size:.75rem; font-weight:600; }
+.roster-duty-text { font-size:.9375rem; overflow-wrap:anywhere; }
+.roster-badge { display:inline-flex; align-items:center; border:1px solid var(--line); border-radius:9px; padding:1px 7px; color:var(--sec); font-size:.6875rem; }
+.roster-badge.is-provisional { color:var(--warn); border-color:color-mix(in srgb,var(--warn) 35%,var(--line)); }
+.roster-empty { color:var(--sec); font-size:.875rem; margin:4px 0; }
+.roster-day-note { font-size:.8125rem; color:var(--sec); margin:6px 0 0 35px; }
+.roster-day-note p { white-space:pre-wrap; margin:7px 0; }
+.roster-countdown,.roster-call-time { color:var(--sec); font-size:.8125rem; }
+.roster-call .roster-duty { grid-template-columns:minmax(0,1fr) auto; }
+.roster-call p { margin:5px 0; }
+.roster-freshness { border-top:1px solid var(--line2); padding-top:12px; margin:20px 0; }
+.roster-freshness p { margin:5px 0; }
+.quick-attachments { margin-top:10px; color:var(--sec); font-size:.8125rem; }
+.quick-attachments label { display:flex; align-items:center; gap:7px; margin:7px 0; }
+.quick-attachments input[type=file] { width:100%; margin-top:4px; }
+.workspace-status { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; }
 
 /* Ask AI: a compact command panel, with the same typography and colors as the task list. */
 .tb .assistant-launch,.tb .assistant-launch .ic { color:var(--accent); }

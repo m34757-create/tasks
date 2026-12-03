@@ -5,6 +5,7 @@ import { todayStr, zonedToUtc, addDays, daysBetween } from './tz.js';
 import { nextStart } from './repeat.js';
 import { prefs } from './state.js';
 import { checklistDone } from './views.js';
+import { formatClockTime } from './task-title.js';
 export const today = () => todayStr(prefs().tz);
 const maxOrder = (k, filter) => Math.max(0, ...all('task').filter(filter || (() => true)).map(t => t[k] || 0));
 export function newTask(fields = {}, label = 'New task') {
@@ -13,7 +14,7 @@ export function newTask(fields = {}, label = 'New task') {
   return create(t, label);
 }
 export function newProject(fields = {}) { return create({ kind: 'project', title: 'New project', note: '', status: 'open', areaId: null, deadline: null, start: { kind: 'anytime' }, headings: [], order: Math.max(0, ...all('project').map(p => p.order || 0)) + 1, ...fields }, 'New project'); }
-export function newArea(fields = {}) { return create({ kind: 'area', title: 'New area', order: Math.max(0, ...all('area').map(p => p.order || 0)) + 1, ...fields }, 'New area'); }
+export function newArea(fields = {}) { return create({ kind: 'area', title: 'New area', note: '', sources: [], order: Math.max(0, ...all('area').map(p => p.order || 0)) + 1, ...fields }, 'New area'); }
 export function setTitle(id, title) { mutate(null, id, t => { t.title = title; }, { history: null, silent: true, undoable: false }); }
 export function setNote(id, note) { mutate(null, id, t => { t.note = note; }, { history: null, silent: true, undoable: false }); }
 export function setStart(ids, start, { evening = false } = {}) {
@@ -28,7 +29,7 @@ export function setStart(ids, start, { evening = false } = {}) {
 }
 export function setDeadline(ids, date) { ids = [].concat(ids); return mutate(date ? `Deadline ${date}` : 'Remove deadline', ids, (...ts) => ts.forEach(t => { t.deadline = date || null; })); }
 export function setReminder(id, rem) {
-  return mutate(rem ? `Reminder ${rem.date} ${rem.time}` : 'Remove reminder', id, t => { t.reminder = rem ? computeReminder(rem) : null; });
+  return mutate(rem ? `Reminder ${rem.date} ${formatClockTime(rem.time)}` : 'Remove reminder', id, t => { t.reminder = rem ? computeReminder(rem) : null; });
 }
 export function computeReminder(rem) {
   const tz = rem.mode === 'anchored' ? rem.tz : prefs().tz;
@@ -40,7 +41,7 @@ export function recomputeFloatingReminders() {
   mutate(null, ids, (...ts) => ts.forEach(t => { const n = computeReminder(t.reminder); if (n.at !== t.reminder.at) t.reminder = { ...n, emailed: undefined }; }), { history: null, undoable: false });
 }
 export function moveTo(ids, container, headingId = null) {
-  ids = [].concat(ids); const name = container.type === 'inbox' ? 'Inbox' : get(container.id)?.title || '';
+  ids = [].concat(ids); const name = container.type === 'inbox' ? 'Anytime' : get(container.id)?.title || '';
   let o = maxOrder('order') + 1;
   return mutate(`Move to ${name}`, ids, (...ts) => ts.forEach(t => {
     t.container = { ...container }; t.headingId = headingId || null; t.order = o++;
@@ -63,7 +64,7 @@ export function complete(ids, status = 'completed') {
     const nid = `r_${series}_${ns.replace(/-/g, '')}`;
     if (get(nid)) continue;
     const off = t.deadline && t.start?.kind === 'date' ? daysBetween(t.start.date, t.deadline) : null;
-    nexts.push({ id: nid, kind: 'task', title: t.title, note: t.note, status: 'open', container: t.container, headingId: t.headingId || null, start: { kind: 'date', date: ns }, occurrence: t.repeat.mode === 'fixed' ? ns : undefined, deadline: off != null ? addDays(ns, off) : null, evening: false, tags: [...(t.tags || [])], checklist: (t.checklist || []).map(({ promotedTo, ...c }) => ({ ...c, id: uid('c'), done: false })), sources: t.sources || [], repeat: { ...t.repeat, series }, reminder: t.reminder ? computeReminder({ ...t.reminder, date: addDays(t.reminder.date, daysBetween(t.start?.date || day, ns)), emailed: undefined }) : null, history: [], order: t.order, todayOrder: t.todayOrder, createdAt: Date.now(), updatedAt: Date.now(), _dirty: true, _baseRev: 0 });
+    nexts.push({ id: nid, kind: 'task', title: t.title, note: t.note, status: 'open', container: t.container, headingId: t.headingId || null, start: { kind: 'date', date: ns }, occurrence: t.repeat.mode === 'fixed' ? ns : undefined, deadline: off != null ? addDays(ns, off) : null, evening: false, tags: [...(t.tags || [])], checklist: (t.checklist || []).map(({ promotedTo, driveNote, ...c }) => ({ ...c, id: uid('c'), done: false })), sources: t.sources || [], attachments: (t.attachments || []).map(file => ({ ...file })), repeat: { ...t.repeat, series }, reminder: t.reminder ? computeReminder({ ...t.reminder, date: addDays(t.reminder.date, daysBetween(t.start?.date || day, ns)), emailed: undefined }) : null, history: [], order: t.order, todayOrder: t.todayOrder, createdAt: Date.now(), updatedAt: Date.now(), _dirty: true, _baseRev: 0 });
   }
   const allIds = [...ids, ...nexts.map(n => n.id)];
   nexts.forEach(n => { const old = store.recs.get(n.id); store.recs.set(n.id, { ...n, deleted: true, _baseRev: old?._baseRev || 0, _base: old?._base }); created.push(n.id); }); // placeholder so undo can remove it
@@ -106,7 +107,7 @@ export function promoteCheck(id, cid) {
   const linked = c.promotedTo ? get(c.promotedTo) : null;
   if (linked?.kind === 'task') return linked;
   const done = checklistDone(c);
-  const sub = newTask({ title: c.text, container: t.container, headingId: t.headingId || null, parentId: t.id, status: done ? 'completed' : 'open', completedAt: done ? Date.now() : null, start: t.container?.type === 'inbox' ? { kind: 'none' } : { kind: 'anytime' } }, 'Promote step');
+  const sub = newTask({ title: c.text, note: c.note || '', sources: c.sources || [], attachments: c.attachments || [], container: t.container, headingId: t.headingId || null, parentId: t.id, status: done ? 'completed' : 'open', completedAt: done ? Date.now() : null, start: t.container?.type === 'inbox' ? { kind: 'none' } : { kind: 'anytime' } }, 'Promote step');
   mutate(null, id, x => { x.checklist = x.checklist.map(y => y.id === cid ? { ...y, promotedTo: sub.id } : y); }, { history: `Promoted “${c.text}” to its own task`, undoable: false });
   return sub;
 }

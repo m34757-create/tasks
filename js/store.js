@@ -64,9 +64,12 @@ export async function replaceAll(recs) { store.recs.clear(); recs.forEach(r => s
 // Typing in a title or note is coalesced into one undo step and one history entry per editing session.
 const editSnaps = new Map();
 export function beginEdit(id) { if (!editSnaps.has(id) && store.recs.get(id)) editSnaps.set(id, clone(store.recs.get(id))); }
-export function endEdit(id) {
+export function endEdit(id, { fields = ['title', 'note'] } = {}) {
   const snap = editSnaps.get(id); editSnaps.delete(id); const r = store.recs.get(id); if (!snap || !r) return;
-  const ch = ['title', 'note'].filter(f => snap[f] !== r[f]); if (!ch.length) return;
-  store.undo.push({ label: `Edit ${ch.join(' and ')}`, snaps: [[id, snap]] });
+  const ch = fields.filter(f => !deepEqual(snap[f], r[f])); if (!ch.length) return;
+  // Keep unrelated changes received while a text editor was focused, including
+  // a newly synced Drive link or a checklist tick from another device.
+  const restore = clone(r); for (const field of ch) { if (snap[field] === undefined) delete restore[field]; else restore[field] = clone(snap[field]); }
+  store.undo.push({ label: `Edit ${ch.join(' and ')}`, snaps: [[id, restore]] });
   addHistory(r, `Edited ${ch.join(' and ')}`); r._dirty = true; persist([id]); store.onDirty();
 }

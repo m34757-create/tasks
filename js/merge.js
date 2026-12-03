@@ -14,7 +14,7 @@ export function merge3(base, local, server, { now = Date.now(), device = 'this d
     // both changed differently
     if (k === 'note') { out.note = mergeText(b || '', l || '', s || '', device, now); conflicts.push('note'); }
     else if (k === 'checklist') out.checklist = mergeList(b || [], l || [], s || []);
-    else if (k === 'sources') out.sources = mergeList(b || [], l || [], s || []);
+    else if (k === 'sources' || k === 'attachments') out[k] = mergeList(b || [], l || [], s || []);
     else if (k === 'history') out.history = unionById(l || [], s || []).sort((x, y) => x.t - y.t).slice(-100);
     else { out[k] = clone(l); conflicts.push(k); }              // last writer (this device) wins, logged
   }
@@ -42,8 +42,10 @@ function mergeList(base, local, server) {
   for (const s of server) {
     const l = lm.get(s.id), b = bm.get(s.id);
     if (!l) { if (b && deepEqual(b, s)) continue; out.push(s); continue; } // deleted locally (unchanged on server) -> drop
-    out.push(deepEqual(l, b) ? s : l);
+    out.push(deepEqual(l, b) ? s : b && !deepEqual(s, b) ? merge3(b, l, s).merged : l);
   }
-  for (const l of local) if (!sm.has(l.id) && !bm.has(l.id)) { const idx = local.indexOf(l); out.splice(Math.min(idx, out.length), 0, l); } // new locally
+  // Preserve a local edit if another device removed that item while it was
+  // being edited. An unchanged item can follow the remote deletion.
+  for (const l of local) if (!sm.has(l.id) && (!bm.has(l.id) || !deepEqual(l, bm.get(l.id)))) { const idx = local.indexOf(l); out.splice(Math.min(idx, out.length), 0, l); }
   return out;
 }

@@ -11,6 +11,7 @@ import { getMeta, setMeta } from './db.js';
 import { clone, deepEqual } from './util.js';
 export const syncState = { status: 'off', last: null, error: null, running: false, again: false };
 const listeners = new Set(); export const onSync = (f) => listeners.add(f);
+const extensions = new Set(); export const addSyncExtension = (fn) => { extensions.add(fn); return () => extensions.delete(fn); };
 const emit = () => listeners.forEach(f => f(syncState));
 export function cfg() { try { return JSON.parse(localStorage.getItem('sync') || '{}'); } catch { return {}; } }
 export function setCfg(c) { localStorage.setItem('sync', JSON.stringify(c)); }
@@ -64,11 +65,15 @@ export async function sync({ reason = '' } = {}) {
       const final = upd.map(u => { const cur = store.recs.get(u.id); if (cur && sent.has(u.id) && !deepEqual(strip(cur), sent.get(u.id)) && !(res.conflicts || []).some(x => x.id === u.id)) return { ...cur, _baseRev: u._baseRev, _base: u._base, _dirty: true }; return u; });
       applyRemote(final);
       await setMeta('lastRev', res.rev);
+      if (res.rejected?.length) throw new Error(res.rejected.map(r => r.error || 'A change was rejected').join('; '));
       const more = [...store.recs.values()].some(r => r._dirty);
       if (!more && !syncState.again) break;
       if (round === 4) break;
     }
-    syncState.status = 'ok'; syncState.last = Date.now(); syncState.error = null;
+    for (const extension of extensions) await extension();
+    syncState.pending = [...store.recs.values()].filter(r => r._dirty).length;
+    syncState.status = syncState.pending ? 'queued' : 'ok'; syncState.last = Date.now(); syncState.error = null;
+    if (syncState.pending) syncState.again = true;
   } catch (e) { syncState.status = 'error'; syncState.error = e.message; }
   finally { syncState.running = false; emit(); if (syncState.again) setTimeout(() => sync(), 500); }
 }

@@ -34,7 +34,7 @@ export function upcoming(day, days = 21) {
   return { near: [...map.entries()].filter(([d]) => d <= end).sort(), later: [...map.entries()].filter(([d]) => d > end).sort() };
 }
 export function anytime(day) {
-  return all('task').filter(t => isOpen(t) && projectOpen(t) && t.start?.kind !== 'someday' && !(t.start?.kind === 'date' && t.start.date > day) && !(t.container?.type === 'inbox' && (!t.start || t.start.kind === 'none')) && !t.parentId);
+  return all('task').filter(t => isOpen(t) && projectOpen(t) && t.start?.kind !== 'someday' && !(t.start?.kind === 'date' && t.start.date > day) && !t.parentId);
 }
 export function someday() { return all('task').filter(t => isOpen(t) && t.start?.kind === 'someday').sort(byOrder('order')); }
 export function logbook() { return all('task').filter(t => t.kind === 'task' && !t.trashedAt && t.status !== 'open').sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0)); }

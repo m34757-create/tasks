@@ -9,6 +9,9 @@ import { todayStr, addDays, addMonths, parseDateInput, fmtShort, fmtLong, dow, p
 import { describe as describeRepeat, previewFixed } from './repeat.js';
 import { render, toast, go, openSheet, openInline, focusRow, newTaskHere, isPhone } from './app.js';
 import { callScript, cfg as syncCfg } from './sync.js';
+import * as Notes from './drive-notes.js';
+import { formatClockTime } from './task-title.js';
+import { tagCatalog, tagKey, validateTagName, openTagManager } from './tags.js';
 
 const day = () => todayStr(prefs().tz);
 let openDlg = null;
@@ -53,51 +56,64 @@ function arrowNav(el) { el.addEventListener('keydown', e => { if (e.key !== 'Arr
 
 // ---------------- Quick Entry ----------------
 export function quickEntry(pre = {}) {
-  // A list's New button can supply context without creating a record before Save.
-  // Global Quick Entry and shared links continue to start in Inbox.
   const route = pre.inCurrentList ? { ...ui.route } : {};
   const parent = ['project', 'area'].includes(route.view) ? get(route.id) : null;
   const container = parent && !parent.trashedAt ? { type: parent.kind, id: parent.id } : { type: 'inbox' };
-  const initial = container.type !== 'inbox' ? 'anytime' : ['today', 'someday', 'anytime'].includes(route.view) ? route.view : 'inbox';
+  const initial = ['today', 'someday', 'anytime'].includes(route.view) ? route.view : 'anytime';
   const tag = ['today', 'project'].includes(route.view) ? (ui.tagFilters?.[route.view + ':' + (route.id || '')] ?? null) : null;
   const tags = tag === null ? [] : [tag];
-  const labels = { inbox: 'Inbox', today: 'Today', evening: 'This Evening', someday: 'Someday', anytime: 'Anytime' };
+  const labels = { today: 'Today', evening: 'This Evening', someday: 'Someday', anytime: 'Anytime' };
   const destination = w => container.type === 'inbox' ? labels[w] : `${parent.title} · ${labels[w]}`;
   const d = dialog(`<h4>${icon('plus')}New task <span class="kbd hide-phone" style="margin-left:auto">Q</span></h4>
-    <textarea class="field" data-qt rows="1" placeholder="What do you need to do?" autofocus style="font-weight:650;min-height:0;resize:none">${esc(pre.title || '')}</textarea>
-    <textarea class="field" data-qn rows="2" placeholder="Notes" style="margin-top:6px">${esc(pre.note || '')}</textarea>
-    <input class="field" data-qu placeholder="Link (optional)" value="${esc(pre.url || '')}" style="margin-top:6px;font-size:13px">
-    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${container.type === 'inbox' ? `<button class="pill" data-w="inbox">${icon('inbox')}Inbox</button>` : ''}${initial === 'anytime' ? `<button class="pill" data-w="anytime">${icon('layers')}Anytime</button>` : ''}<button class="pill" data-w="today">${icon('star')}Today</button><button class="pill" data-w="evening">${icon('moon')}Evening</button><button class="pill" data-w="someday">${icon('box')}Someday</button></div>
-    <div class="hint" style="margin-top:8px" data-where>Saves to Inbox</div>
+    <textarea class="field" data-qt rows="1" aria-label="Task title" placeholder="What do you need to do?" autofocus style="font-weight:650;min-height:0;resize:none">${esc(pre.title || '')}</textarea>
+    <textarea class="field" data-qn rows="2" aria-label="Task note" placeholder="Note (optional)" style="margin-top:6px">${esc(pre.note || '')}</textarea>
+    <input class="field" data-qu aria-label="Task link" placeholder="Link (optional)" value="${esc(pre.url || '')}" style="margin-top:6px;font-size:13px">
+    <details class="quick-attachments"><summary>Add a note file or attachment</summary><label><input type="checkbox" data-qdrive> Create a linked Markdown note</label><label for="quick-files">Attach files (optional)</label><input id="quick-files" type="file" data-qfiles multiple><p class="hint">Files and links are kept with this task’s note. Up to 10 MB per file.</p></details>
+    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill" data-w="anytime">${icon('layers')}Anytime</button><button class="pill" data-w="today">${icon('star')}Today</button><button class="pill" data-w="evening">${icon('moon')}Evening</button><button class="pill" data-w="someday">${icon('box')}Someday</button></div>
+    <div class="hint" style="margin-top:8px" data-where></div><p class="hint" data-entry-error role="status"></p>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`, { label: 'New task' });
-  let where = initial;
-  const setW = (w) => { where = w; d.el.querySelectorAll('[data-w]').forEach(b => { b.style.boxShadow = b.dataset.w === w ? 'inset 0 0 0 1.5px var(--accent)' : ''; b.setAttribute('aria-pressed', String(b.dataset.w === w)); }); d.el.querySelector('[data-where]').textContent = `Saves to ${destination(w)}`; };
+  let where = initial, saving = false;
+  const setW = w => { where = w; d.el.querySelectorAll('[data-w]').forEach(b => { b.style.boxShadow = b.dataset.w === w ? 'inset 0 0 0 1.5px var(--accent)' : ''; b.setAttribute('aria-pressed', String(b.dataset.w === w)); }); d.el.querySelector('[data-where]').textContent = `Saves to ${destination(w)}`; };
   setW(initial);
   d.el.querySelectorAll('[data-w]').forEach(b => b.onclick = () => setW(b.dataset.w));
-  const save = () => {
+  const save = async () => {
+    if (saving) return;
     const title = d.el.querySelector('[data-qt]').value.trim(); if (!title) { d.el.querySelector('[data-qt]').focus(); return; }
-    if (container.id && (!get(container.id) || get(container.id).trashedAt)) { toast('This list is no longer available. Close this entry and choose another list.'); return; }
-    const note = d.el.querySelector('[data-qn]').value.trim(); const url = d.el.querySelector('[data-qu]').value.trim();
-    const dd = day();
-    const start = where === 'today' || where === 'evening' ? { kind: 'date', date: dd } : where === 'someday' ? { kind: 'someday' } : where === 'anytime' ? { kind: 'anytime' } : { kind: 'none' };
+    if (container.id && (!get(container.id) || get(container.id).trashedAt)) { toast('This list is no longer available. Choose another list.'); return; }
+    const files = [...d.el.querySelector('[data-qfiles]').files];
     const lines = title.split('\n').map(x => x.trim()).filter(Boolean);
-    for (const ln of lines) {
-      const sources = url && /^https?:\/\//i.test(url) ? [{ id: uid('s'), kind: 'url', title: url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60), url, addedAt: Date.now() }] : [];
-      A.newTask({ title: ln, note, start: { ...start }, container: { ...container }, tags: [...tags], evening: where === 'evening', sources }, 'Quick Entry');
+    const error = d.el.querySelector('[data-entry-error]');
+    if (files.length && lines.length > 1) { error.textContent = 'Add attachments to one task at a time.'; return; }
+    if (files.some(f => f.size > 10 * 1024 * 1024)) { error.textContent = 'Choose files up to 10 MB, or paste a Drive link in the note.'; return; }
+    const note = d.el.querySelector('[data-qn]').value.trim(), url = d.el.querySelector('[data-qu]').value.trim();
+    const linked = d.el.querySelector('[data-qdrive]').checked;
+    const start = where === 'today' || where === 'evening' ? { kind: 'date', date: day() } : { kind: where === 'someday' ? 'someday' : 'anytime' };
+    saving = true; d.el.querySelector('[data-ok]').disabled = true;
+    let created = false;
+    try {
+      for (const ln of lines) {
+        const sources = url && /^https?:\/\//i.test(url) ? [{ id: uid('s'), kind: 'url', title: url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60), url, addedAt: Date.now() }] : [];
+        const task = A.newTask({ title: ln, note, start: { ...start }, container: { ...container }, tags: [...tags], evening: where === 'evening', sources }, 'Quick Entry');
+        created = true;
+        if (linked) Notes.enableNote(task.id);
+        for (const file of files) await Notes.attachFile(task.id, file);
+      }
+      d.close(true); toast(`Saved to ${destination(where)}`, { undoable: true });
+    } catch (err) {
+      if (created) { d.close(true); toast('Task saved. Attachment needs attention: ' + err.message); }
+      else { error.textContent = err.message; saving = false; d.el.querySelector('[data-ok]').disabled = false; }
     }
-    d.close(true); toast(`Saved to ${destination(where)}`, { undoable: true });
   };
   d.el.querySelector('[data-ok]').onclick = save; d.el.querySelector('[data-x]').onclick = () => d.close();
-  // Enter saves; pasting several lines creates one task per line.
   d.el.querySelector('[data-qt]').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save(); } });
-  d.el.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') save(); });
+  d.el.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save(); } });
 }
 
 // ---------------- Quick Find ----------------
 export function quickFind() {
   const d = dialog(`<input class="field" data-q placeholder="Search tasks, projects, or type a list name" autofocus aria-label="Search"><div data-res style="margin-top:6px"></div>`, { label: 'Quick Find' });
   const q = d.el.querySelector('[data-q]'), res = d.el.querySelector('[data-res]');
-  const nav = [['Inbox', 'inbox', 'inbox'], ['Today', 'today', 'star'], ['Upcoming', 'upcoming', 'cal'], ['Anytime', 'anytime', 'layers'], ['Someday', 'someday', 'box'], ['Logbook', 'logbook', 'book'], ['Trash', 'trash', 'trash'], ['Settings', 'settings', 'gear']];
+  const nav = [['Today', 'today', 'star'], ['Upcoming', 'upcoming', 'cal'], ['Roster', 'roster', 'roster'], ['Anytime', 'anytime', 'layers'], ['Someday', 'someday', 'box'], ['Trash', 'trash', 'trash'], ['Settings', 'settings', 'gear']];
   const draw = () => {
     const s = q.value.trim(); let h = '';
     const navs = nav.filter(n => !s || n[0].toLowerCase().startsWith(s.toLowerCase()));
@@ -193,7 +209,7 @@ export function reminderPicker(id) {
       if (!date || !time) return toast('Check the day and time');
       if (mode === 'anchored') { try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { return toast('Unknown time zone'); } }
       dlg.close(true); A.setReminder(id, { date, time, mode, tz: mode === 'anchored' ? tz : undefined });
-      toast(`Reminder ${fmtShort(date, d)} ${time}${mode === 'anchored' ? ' ' + tz : ''}`, { undoable: true });
+      toast(`Reminder ${fmtShort(date, d)} ${formatClockTime(time)}${mode === 'anchored' ? ' ' + tz : ''}`, { undoable: true });
       if (prefs().notify && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     }
   });
@@ -228,16 +244,26 @@ export function repeatPicker(id) {
   });
 }
 export function tagPicker(ids) {
-  const t = get(ids[0]); const allTags = [...new Set(all('task').flatMap(x => x.tags || []))].sort();
-  const cur = new Set(ids.length === 1 ? t.tags || [] : []);
-  const dlg = dialog(`<h4>${icon('tag')}Tags</h4><input class="field" data-new placeholder="New tag, then Enter" autofocus><div data-list style="margin-top:6px"></div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn" data-ok>Done</button></div>`, { label: 'Tags' });
-  const draw = () => { dlg.el.querySelector('[data-list]').innerHTML = [...new Set([...allTags, ...cur])].map(g => `<button class="opt" data-g="${esc(g)}">${cur.has(g) ? icon('check') : '<span style="width:16px"></span>'}${esc(g)}</button>`).join('') || '<div class="hint">No tags yet</div>'; };
+  const t = get(ids[0]); if (!t) return;
+  const available = new Map(tagCatalog().map(name => [tagKey(name), name]));
+  const cur = new Map((ids.length === 1 ? t.tags || [] : []).map(name => [tagKey(name), name]));
+  const dlg = dialog(`<h4>${icon('tag')}Tags</h4><input class="field" data-new placeholder="New tag, then Enter" autofocus><div data-list style="margin-top:6px"></div><p class="hint" data-error role="status"></p><div style="display:flex;justify-content:space-between;gap:8px;margin-top:10px"><button class="btn ghost" data-manage>Manage tags</button><button class="btn" data-ok>Done</button></div>`, { label: 'Tags' });
+  const draw = () => { dlg.el.querySelector('[data-list]').innerHTML = [...new Map([...available, ...cur])].map(([key, name]) => `<button class="opt" data-g="${esc(key)}">${cur.has(key) ? icon('check') : '<span style="width:16px"></span>'}${esc(name)}</button>`).join('') || '<div class="hint">No tags yet</div>'; };
   draw();
-  dlg.el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.g) { cur.has(b.dataset.g) ? cur.delete(b.dataset.g) : cur.add(b.dataset.g); draw(); } if (b.dataset.ok !== undefined) { dlg.close(true); mutate('Tags', ids, (...ts) => ts.forEach(x => { x.tags = ids.length === 1 ? [...cur] : [...new Set([...(x.tags || []), ...cur])]; })); } });
-  dlg.el.querySelector('[data-new]').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const v = e.target.value.trim().replace(/^#/, ''); if (v) { cur.add(v); allTags.push(v); e.target.value = ''; draw(); } } });
+  dlg.el.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.g) { cur.has(b.dataset.g) ? cur.delete(b.dataset.g) : cur.set(b.dataset.g, available.get(b.dataset.g)); draw(); }
+    if (b.dataset.manage !== undefined) { dlg.close(); openTagManager(); return; }
+    if (b.dataset.ok !== undefined) { dlg.close(true); mutate('Tags', ids, (...ts) => ts.forEach(x => { x.tags = ids.length === 1 ? [...cur.values()] : [...new Map([...(x.tags || []).map(name => [tagKey(name), name]), ...cur]).values()]; })); }
+  });
+  dlg.el.querySelector('[data-new]').addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return; e.preventDefault();
+    try { const typed = validateTagName(e.target.value), key = tagKey(typed), name = available.get(key) || typed; cur.set(key, name); available.set(key, name); e.target.value = ''; dlg.el.querySelector('[data-error]').textContent = ''; draw(); }
+    catch (err) { dlg.el.querySelector('[data-error]').textContent = err.message; }
+  });
 }
 export function movePicker(ids) {
-  const opts = [{ label: 'Inbox', icon: 'inbox', c: { type: 'inbox' } }];
+  const opts = [{ label: 'Unassigned', icon: 'layers', c: { type: 'inbox' } }];
   for (const p of V.projects(null)) opts.push({ label: p.title, pie: V.progress(p.id).frac, c: { type: 'project', id: p.id }, depth: 0 }, ...(p.headings || []).map(h => ({ label: '— ' + h.title, c: { type: 'project', id: p.id }, h: h.id, depth: 1 })));
   for (const a of V.areas()) { opts.push({ label: a.title, icon: 'box', c: { type: 'area', id: a.id } }); for (const p of V.projects(a.id)) opts.push({ label: p.title, pie: V.progress(p.id).frac, c: { type: 'project', id: p.id }, depth: 1 }, ...(p.headings || []).map(h => ({ label: '— ' + h.title, c: { type: 'project', id: p.id }, h: h.id, depth: 2 }))); }
   const dlg = dialog(`<h4>${icon('arrow')}Move ${ids.length > 1 ? ids.length + ' tasks' : '“' + esc(get(ids[0]).title.slice(0, 40)) + '”'}</h4><input class="field" data-q placeholder="Type a list, project or heading" autofocus><div data-list style="margin-top:6px"></div><div class="hint" style="margin-top:6px">Keeps dates, notes and order. One Undo for the batch.</div>`, { label: 'Move' });
@@ -261,7 +287,7 @@ export function projectMenu(id) {
     { label: 'Move to area…', icon: 'box', fn: () => menu('Move to area', [{ label: 'No area', fn: () => mutate('Move project', id, x => { x.areaId = null; }) }, ...V.areas().map(a => ({ label: a.title, icon: 'box', fn: () => mutate('Move project', id, x => { x.areaId = a.id; }) }))]) },
     { label: p.start?.kind === 'someday' ? 'Make active' : 'Move to Someday', icon: 'box', fn: () => mutate('Project timing', id, x => { x.start = { kind: x.start?.kind === 'someday' ? 'anytime' : 'someday' }; }) },
     '-',
-    { label: 'Complete project', icon: 'check', fn: () => { const open = V.projectTasks(id); const go2 = () => { if (open.length) A.complete(open.map(t => t.id)); mutate('Complete project', id, x => { x.status = 'completed'; x.completedAt = Date.now(); }); toast('Project completed', { undoable: true }); go('logbook'); }; open.length ? confirm('Complete project?', `${open.length} open task${open.length > 1 ? 's' : ''} will be completed too.`, 'Complete all', go2) : go2(); } },
+    { label: 'Complete project', icon: 'check', fn: () => { const open = V.projectTasks(id); const go2 = () => { if (open.length) A.complete(open.map(t => t.id)); mutate('Complete project', id, x => { x.status = 'completed'; x.completedAt = Date.now(); }); toast('Project completed', { undoable: true }); go('today'); }; open.length ? confirm('Complete project?', `${open.length} open task${open.length > 1 ? 's' : ''} will be completed too.`, 'Complete all', go2) : go2(); } },
     { label: 'Delete project…', icon: 'trash', danger: true, fn: () => { const n = V.projectTasks(id, { includeDone: true }).length; confirm('Delete project?', `The project and its ${n} task${n === 1 ? '' : 's'} move to Trash. You can restore them for 30 days.`, 'Delete', () => { A.trashItems([id]); toast('Project moved to Trash', { undoable: true }); go('today'); }); } },
   ]);
 }
@@ -299,7 +325,7 @@ export function taskMenu(id) {
     { label: t.repeat ? 'Edit repeat…' : 'Repeat…', icon: 'repeat', fn: () => repeatPicker(id) },
     { label: 'Duplicate', icon: 'copy', fn: () => { const n = A.newTask({ ...JSON.parse(JSON.stringify(t)), id: undefined, history: [], checklist: (t.checklist || []).map(c => ({ ...c, id: uid('c'), done: false })), status: 'open', completedAt: null, repeat: null }, 'Duplicate'); toast('Duplicated', { undoable: true, action: { label: 'Open', fn: () => openSheet(n.id) } }); } },
     { label: 'Copy link', icon: 'link', fn: () => navigator.clipboard?.writeText(`${location.origin}${location.pathname}#/t/${id}`).then(() => toast('Link copied')) },
-    { label: t.status === 'open' ? 'Cancel task (not done, keep in Logbook)' : 'Reopen', icon: 'x', k: '⌥⌘K', fn: () => { t.status === 'open' ? A.complete([id], 'cancelled') : A.reopen([id]); toast(t.status === 'open' ? 'Cancelled' : 'Reopened', { undoable: true }); } },
+    { label: t.status === 'open' ? 'Cancel task (keep its details)' : 'Reopen', icon: 'x', k: '⌥⌘K', fn: () => { t.status === 'open' ? A.complete([id], 'cancelled') : A.reopen([id]); toast(t.status === 'open' ? 'Cancelled' : 'Reopened', { undoable: true }); } },
     '-',
     { label: 'Delete', icon: 'trash', danger: true, fn: () => { A.trashItems([id]); if (ui.sheetId === id) go(ui.route.view === 't' ? 'today' : ui.route.view, ui.route.id, { replace: true }); ui.openId = null; toast('Moved to Trash', { undoable: true }); } },
   ]);

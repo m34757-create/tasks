@@ -12,6 +12,9 @@ import { render, toast, openSheet, closeSheet, openInline, closeInline, focusRow
 import * as D from './dialogs.js';
 import { suggestSteps, chatgptPacket, parseImported, aiCfg, PROVIDERS } from './ai.js';
 import { callScript, cfg as syncCfg } from './sync.js';
+import { openNote, chooseNoteFiles, noteSummary } from './drive-notes.js';
+import { stripManagedLinks } from './markdown.js';
+import { formatClockTime } from './task-title.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const day = () => todayStr(prefs().tz);
@@ -22,7 +25,7 @@ function pills(t, big) {
   if (t.start?.kind === 'date') h += `<button class="pill" data-ed="when">${t.start.date <= d ? (t.evening ? icon('moon') + 'This Evening' : `<span style="color:var(--c-today)">${icon('star')}</span>Today`) : icon('cal') + 'Start ' + fmtShort(t.start.date, d)}</button>`;
   else if (t.start?.kind === 'someday') h += `<button class="pill" data-ed="when"><span style="color:var(--c-some)">${icon('box')}</span>Someday</button>`;
   if (t.deadline) { const L = V.deadlineLabel(t.deadline, d); h += `<button class="pill red" data-ed="deadline">${icon('flag')}${L.text && L.cls === 'over' ? L.text : 'Deadline ' + fmtShort(t.deadline, d)}</button>`; }
-  if (t.reminder) h += `<button class="pill" data-ed="reminder">${icon('clock')}${fmtShort(t.reminder.date, d)} ${esc(t.reminder.time)}${t.reminder.mode === 'anchored' ? ' ' + esc(t.reminder.tz.split('/').pop()) : ''}</button>`;
+  if (t.reminder) h += `<button class="pill" data-ed="reminder">${icon('clock')}${fmtShort(t.reminder.date, d)} ${esc(formatClockTime(t.reminder.time))}${t.reminder.mode === 'anchored' ? ' ' + esc(t.reminder.tz.split('/').pop()) : ''}</button>`;
   if (t.repeat) h += `<button class="pill" data-ed="repeat">${icon('repeat')}${esc(describeRepeat(t.repeat))}</button>`;
   (t.tags || []).forEach(g => h += `<button class="tagp" data-ed="tags">${esc(g)}</button>`);
   return h;
@@ -43,7 +46,7 @@ function checklist(t, big) {
   for (const c of t.checklist || []) {
     const src = c.sourceId ? (t.sources || []).find(s => s.id === c.sourceId) : null;
     const done = V.checklistDone(c);
-    h += `<div class="ci ${done ? 'done' : ''} ${c.fresh ? 'fresh' : ''}" data-cid="${c.id}"><input type="checkbox" ${done ? 'checked' : ''} aria-label="${esc(c.text)}" data-ck="${c.id}"><input class="ct" data-key="ct-${c.id}" data-ctext="${c.id}" value="${esc(c.text)}" aria-label="Step">${src ? `<span class="src" title="${esc(c.quote || '')}">${icon('doc')}${esc(src.title || 'source')}</span>` : ''}${c.by === 'ai' ? `<span class="meta2" title="Suggested by AI, accepted by you">AI</span>` : ''}${c.promotedTo && get(c.promotedTo) ? `<button class="src" data-open="${c.promotedTo}">${icon('arrow')}task</button>` : ''}<button class="iconbtn x" data-ed="ckmenu" data-cid="${c.id}" aria-label="Step options">${icon('more')}</button></div>`;
+    h += `<div class="ci ${done ? 'done' : ''} ${c.fresh ? 'fresh' : ''}" data-cid="${c.id}"><input type="checkbox" ${done ? 'checked' : ''} aria-label="${esc(c.text)}" data-ck="${c.id}"><input class="ct" data-key="ct-${c.id}" data-ctext="${c.id}" value="${esc(c.text)}" aria-label="Step">${src ? `<span class="src" title="${esc(c.quote || '')}">${icon('doc')}${esc(src.title || 'source')}</span>` : ''}${c.by === 'ai' ? `<span class="meta2" title="Suggested by AI, accepted by you">AI</span>` : ''}${c.promotedTo && get(c.promotedTo) ? `<button class="src" data-open="${c.promotedTo}">${icon('arrow')}task</button>` : ''}<button class="iconbtn step-note ${noteSummary(t.id, c.id).enabled ? 'has-note' : ''}" data-ed="cknote" data-cid="${c.id}" aria-label="Note for ${esc(c.text)}" title="Step note">${icon('note')}</button><button class="iconbtn x" data-ed="ckmenu" data-cid="${c.id}" aria-label="Step options">${icon('more')}</button></div>`;
   }
   h += `<div class="ci add"><span style="width:14px"></span><input class="ct" data-key="newck-${t.id}" data-newck="${t.id}" placeholder="Add a step…" aria-label="Add a checklist step"></div>`;
   return `<div class="ck">${h}</div>`;
@@ -53,21 +56,25 @@ function sourcesBlock(t, big) {
   if (!big) return `<div style="margin:6px 0 0 26px;display:flex;gap:6px;flex-wrap:wrap">${ss.map(s => s.url ? `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${icon(s.text ? 'doc' : 'link')}${esc(s.title || s.url)}</a>` : `<span class="src">${icon('doc')}${esc(s.title)}</span>`).join('')}</div>`;
   return `<h3>Sources</h3>${ss.map(s => `<div class="srcrow">${icon(s.text ? 'doc' : 'link')}<span class="s">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.title || s.url)}</a>` : esc(s.title)}<span class="meta2"> · ${s.text ? `${Math.round(s.text.length / 100) / 10}k characters available to AI` : 'link only — AI can’t read it'}</span></span><button class="iconbtn" data-ed="rmsrc" data-sid="${s.id}" aria-label="Remove source">${icon('x')}</button></div>`).join('')}`;
 }
+function compactNote(t) {
+  const summary = noteSummary(t.id), text = stripManagedLinks(t.note || '').replace(/[#*`>]/g, '').replace(/\s+/g, ' ').trim();
+  const problem = ['conflict', 'missing', 'error'].includes(summary.status);
+  return `<div class="compact-note">${text ? `<span class="note-summary">${esc(text.slice(0, 150))}</span>` : ''}<button data-ed="note" class="${problem ? 'note-warning' : ''}">${icon('note')}${problem ? 'Review note' : summary.enabled ? 'Open note' : 'Add note'}</button><button data-ed="file">${icon('plus')}Attach file</button></div>`;
+}
 export function inline(t) {
   return `<div class="ed" id="ed-${t.id}" data-ed-id="${t.id}" role="group" aria-label="Edit ${esc(t.title)}">
     <div class="head"><input type="checkbox" class="cb" aria-label="Complete" data-eddone="${t.id}" ${t.status !== 'open' ? 'checked' : ''}>
     <textarea class="ttl" rows="1" data-key="ttl-${t.id}" data-ttl="${t.id}" placeholder="New task" aria-label="Title">${esc(t.title)}</textarea>
     <button class="iconbtn" data-ed="expand" title="Open full note" aria-label="Open full note">${icon('expand')}</button></div>
-    <textarea class="notes" rows="2" data-key="note-${t.id}" data-note="${t.id}" placeholder="Notes" aria-label="Notes">${esc(t.note)}</textarea>
+    ${compactNote(t)}
     ${(t.checklist || []).length || ui.ai[t.id]?.addingCheck ? checklist(t) : ''}
-    ${sourcesBlock(t, false)}
     <div class="edfoot">${pills(t)}${tools(t)}</div>${askPanel(t)}</div>`;
 }
 export function sheet(id) {
   const t = get(id) || store.recs.get(id);
   if (!t || t.deleted) return `<aside class="sheet"><div class="crumb"><button class="iconbtn" data-ed="close">${icon('back')}Back</button></div><div class="empty">${icon('warn')}<b>Task not found</b><div class="hint">It may have been deleted, or this device hasn’t synced yet.</div></div></aside>`;
   const d = day(); const c = t.container || { type: 'inbox' };
-  const where = c.type === 'inbox' ? `<a href="#/inbox">Inbox</a>` : (() => { const p = get(c.id); if (!p) return 'Inbox'; const a = p.areaId && get(p.areaId); const hd = (p.headings || []).find(h => h.id === t.headingId); return `${a ? `<a href="#/area/${a.id}">${esc(a.title)}</a> ${icon('chev')} ` : ''}<a href="#/${p.kind}/${p.id}">${esc(p.title)}</a>${hd ? ` ${icon('chev')} ${esc(hd.title)}` : ''}`; })();
+  const where = c.type === 'inbox' ? `<a href="#/anytime">Anytime</a>` : (() => { const p = get(c.id); if (!p) return 'Anytime'; const a = p.areaId && get(p.areaId); const hd = (p.headings || []).find(h => h.id === t.headingId); return `${a ? `<a href="#/area/${a.id}">${esc(a.title)}</a> ${icon('chev')} ` : ''}<a href="#/${p.kind}/${p.id}">${esc(p.title)}</a>${hd ? ` ${icon('chev')} ${esc(hd.title)}` : ''}`; })();
   const parent = t.parentId && get(t.parentId);
   const hist = (t.history || []).slice().reverse().slice(0, 30);
   return `<aside class="sheet" data-ed-id="${t.id}" role="dialog" aria-label="${esc(t.title)}">
@@ -78,11 +85,10 @@ export function sheet(id) {
     <div class="edfoot" style="margin-left:0">${pills(t, true)}</div>
     <div class="edfoot hide-phone" style="margin-left:0">${tools(t)}</div>
     ${askPanel(t, true)}
-    <h3>Note</h3>
-    <textarea class="notes" data-key="snote-${t.id}" data-note="${t.id}" placeholder="Context, instructions for AI, decisions, working notes…" aria-label="Note">${esc(t.note)}</textarea>
+    ${compactNote(t)}
     <h3>Checklist${(t.checklist || []).length ? ` <span class="meta2">${(t.checklist || []).filter(V.checklistDone).length}/${t.checklist.length}</span>` : ''}</h3>${checklist(t, true)}
-    ${sourcesBlock(t, true)}
-    <h3>History</h3><div class="hist">${hist.map(h => `<div><time>${new Date(h.t).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time><span>${esc(h.what)} <span class="meta2">· ${esc(h.who)}${h.device ? ' · ' + esc(h.device) : ''}</span></span></div>`).join('') || '<div class="hint">No history yet</div>'}</div>
+    ${(t.sources || []).length ? `<details class="note-history"><summary>Manage source links</summary>${sourcesBlock(t, true)}</details>` : ''}
+    <details class="note-history"><summary>History</summary><div class="hist">${hist.map(h => `<div><time>${new Date(h.t).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })}</time><span>${esc(h.what)} <span class="meta2">· ${esc(h.who)}${h.device ? ' · ' + esc(h.device) : ''}</span></span></div>`).join('') || '<div class="hint">No history yet</div>'}</div></details>
     <div class="edtools">${tools(t)}</div></aside>`;
 }
 
@@ -111,7 +117,7 @@ function askPanel(t, big) {
     }
     const acc = r.steps.filter(x => x.state === 'accepted').length;
     if (!pending.length) h += `<div class="meta2" style="margin-top:6px">${acc ? `${acc} step${acc > 1 ? 's' : ''} added.` : 'No suggestions left.'}${r.steps.length ? '' : ' The AI had nothing new to add.'}</div>`;
-    h += `<div class="meta2" style="margin-top:4px">Based on the note as of ${new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${r.via ? ' · ' + esc(r.via) : ''}</div>`;
+    h += `<div class="meta2" style="margin-top:4px">Based on the note as of ${new Date(r.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}${r.via ? ' · ' + esc(r.via) : ''}</div>`;
   }
   return h + '</div>';
 }
@@ -156,14 +162,14 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   const el = e.target;
-  if (el.dataset.ctext) { const id = el.closest('[data-ed-id]').dataset.edId; const v = el.value.trim(); if (v) A.editCheck(id, el.dataset.ctext, v); else A.removeCheck(id, el.dataset.ctext); }
+  if (el.dataset.ctext) { const id = el.closest('[data-ed-id]').dataset.edId; const v = el.value.trim(); if (v || noteSummary(id, el.dataset.ctext).enabled) A.editCheck(id, el.dataset.ctext, v); else A.removeCheck(id, el.dataset.ctext); }
 });
 document.addEventListener('keydown', (e) => {
   const el = e.target;
   if (el.dataset?.ttl && e.key === 'Enter') { e.preventDefault(); el.closest('[data-ed-id]').querySelector('.notes')?.focus(); }
   if (el.dataset?.newck && e.key === 'Enter') { e.preventDefault(); const v = el.value.trim(); if (!v) return; const id = el.dataset.newck; A.addCheck(id, v); el.value = ''; ui.renderNow = true; render(true); requestAnimationFrame(() => $(`[data-newck="${id}"]`)?.focus()); }
   if (el.dataset?.ctext && e.key === 'Enter') { e.preventDefault(); el.blur(); }
-  if (el.dataset?.ctext && e.key === 'Backspace' && !el.value) { e.preventDefault(); const id = el.closest('[data-ed-id]').dataset.edId; A.removeCheck(id, el.dataset.ctext); ui.renderNow = true; render(true); }
+  if (el.dataset?.ctext && e.key === 'Backspace' && !el.value) { e.preventDefault(); const id = el.closest('[data-ed-id]').dataset.edId; if (noteSummary(id, el.dataset.ctext).enabled) return; A.removeCheck(id, el.dataset.ctext); ui.renderNow = true; render(true); }
 }, true);
 document.addEventListener('submit', (e) => { const f = e.target.closest('[data-askform]'); if (f) { e.preventDefault(); runAsk(f.dataset.askform); } });
 document.addEventListener('click', async (e) => {
@@ -186,6 +192,9 @@ document.addEventListener('click', async (e) => {
     case 'tags': D.tagPicker([id]); break;
     case 'addcheck': ui.ai[id] = { ...s, addingCheck: true }; ui.renderNow = true; render(true); requestAnimationFrame(() => $(`[data-newck="${id}"]`)?.focus()); break;
     case 'ckmenu': D.checkMenu(id, b.dataset.cid); break;
+    case 'cknote': commitEdits(); openNote(id, b.dataset.cid); break;
+    case 'note': commitEdits(); openNote(id); break;
+    case 'file': { commitEdits(); const result = await chooseNoteFiles(id); if (result?.error) toast(result.error); break; }
     case 'source': D.sourceDialog(id); break;
     case 'rmsrc': A.removeSource(id, b.dataset.sid); toast('Source removed', { undoable: true }); break;
     case 'more': D.taskMenu(id); break;

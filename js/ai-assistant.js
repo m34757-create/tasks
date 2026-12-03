@@ -28,7 +28,7 @@ function contextLabel() {
   if (selected.length) return `${selected.length} selected tasks`;
   const route = context?.route || {};
   if (route.id && ['project', 'area'].includes(route.view)) return get(route.id)?.title || 'All tasks';
-  return { today: 'Today', inbox: 'Inbox', upcoming: 'Upcoming', anytime: 'Anytime', someday: 'Someday', logbook: 'Logbook', trash: 'Trash' }[route.view] || 'All tasks';
+  return { today: 'Today', inbox: 'Anytime', upcoming: 'Upcoming', anytime: 'Anytime', someday: 'Someday', roster: 'Roster', trash: 'Trash' }[route.view] || 'All tasks';
 }
 
 function messageHTML(m) {

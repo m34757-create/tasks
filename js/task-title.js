@@ -23,12 +23,24 @@ function minutes(clock, inferredPeriod) {
 
 function display(value) {
   const hour = Math.floor(value / 60);
-  return `${String(hour).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+  return `${hour % 12 || 12}:${String(value % 60).padStart(2, '0')} ${hour < 12 ? 'am' : 'pm'}`;
+}
+
+export function formatClockTime(value) {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(value || ''));
+  return match && +match[1] < 24 && +match[2] < 60 ? display(+match[1] * 60 + +match[2]) : String(value || '');
+}
+
+export function formatClockRange(startMinutes, endMinutes = null) {
+  const start = display(startMinutes);
+  if (endMinutes === null) return start;
+  const end = display(endMinutes);
+  return start.slice(-2) === end.slice(-2) ? `${start.slice(0, -3)}–${end}` : `${start}–${end}`;
 }
 
 /**
  * splitTaskTitle('Fixed: 10–10:15 am · Follow up')
- * → { time: '10:00–10:15', title: 'Follow up', fixed: true,
+ * → { time: '10:00–10:15 am', title: 'Follow up', fixed: true,
  *     originalTime: '10–10:15 am' }
  *
  * Returns plain strings, never HTML. Callers must escape text when rendering it.
@@ -73,7 +85,7 @@ export function splitTaskTitle(value) {
     endMinutes = (endMinutes + 720) % 1440;
   }
   return {
-    time: display(startMinutes) + (second ? '–' + display(endMinutes) : ''),
+    time: formatClockRange(startMinutes, endMinutes),
     title,
     fixed,
     originalTime: source.slice(0, end),

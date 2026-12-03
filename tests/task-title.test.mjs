@@ -4,54 +4,54 @@ import { splitTaskTitle } from '../js/task-title.js';
 
 test('the supplied morning range is separated from its task description', () => {
   assert.deepEqual(splitTaskTitle('8:30–9:30 am · FRCR: 20 timed questions and a quick review'), {
-    time: '08:30–09:30', title: 'FRCR: 20 timed questions and a quick review',
+    time: '8:30–9:30 am', title: 'FRCR: 20 timed questions and a quick review',
     fixed: false, originalTime: '8:30–9:30 am',
   });
 });
 
 test('the supplied Fixed prefix selects the fixed presentation without losing the time', () => {
   assert.deepEqual(splitTaskTitle('Fixed: 10–10:15 am · Follow up with Nat'), {
-    time: '10:00–10:15', title: 'Follow up with Nat', fixed: true,
+    time: '10:00–10:15 am', title: 'Follow up with Nat', fixed: true,
     originalTime: '10–10:15 am',
   });
 });
 
-test('evening ranges use a padded 24-hour display', () => {
-  assert.equal(splitTaskTitle('7:30–7:55 pm · FRCR recall: 25 minutes, then stop.').time, '19:30–19:55');
+test('evening ranges use a 12-hour am/pm display', () => {
+  assert.equal(splitTaskTitle('7:30–7:55 pm · FRCR recall: 25 minutes, then stop.').time, '7:30–7:55 pm');
 });
 
 test('single times match the reference and preserve task wording', () => {
   assert.deepEqual(splitTaskTitle('07:00 Hit the gym with Alex'), {
-    time: '07:00', title: 'Hit the gym with Alex', fixed: false, originalTime: '07:00',
+    time: '7:00 am', title: 'Hit the gym with Alex', fixed: false, originalTime: '07:00',
   });
-  assert.equal(splitTaskTitle('8am — Coffee with Sarah').time, '08:00');
-  assert.equal(splitTaskTitle('15:30 Budget review').time, '15:30');
+  assert.equal(splitTaskTitle('8am — Coffee with Sarah').time, '8:00 am');
+  assert.equal(splitTaskTitle('15:30 Budget review').time, '3:30 pm');
 });
 
 test('dotted meridiems, case and supported range dashes are recognized', () => {
   for (const dash of ['-', '–', '—', 'to']) {
-    assert.equal(splitTaskTitle(`  FIXED: 7:30 ${dash} 7:55 P.M. • Review cases`).time, '19:30–19:55');
+    assert.equal(splitTaskTitle(`  FIXED: 7:30 ${dash} 7:55 P.M. • Review cases`).time, '7:30–7:55 pm');
     assert.equal(splitTaskTitle(`  FIXED: 7:30 ${dash} 7:55 P.M. • Review cases`).fixed, true);
   }
 });
 
 test('noon, midnight and a shared meridiem crossing noon are correct', () => {
-  assert.equal(splitTaskTitle('12 am · Check in').time, '00:00');
-  assert.equal(splitTaskTitle('12 pm · Lunch').time, '12:00');
-  assert.equal(splitTaskTitle('11–1 pm · Workshop').time, '11:00–13:00');
-  assert.equal(splitTaskTitle('11 am–1 · Workshop').time, '11:00–13:00');
+  assert.equal(splitTaskTitle('12 am · Check in').time, '12:00 am');
+  assert.equal(splitTaskTitle('12 pm · Lunch').time, '12:00 pm');
+  assert.equal(splitTaskTitle('11–1 pm · Workshop').time, '11:00 am–1:00 pm');
+  assert.equal(splitTaskTitle('11 am–1 · Workshop').time, '11:00 am–1:00 pm');
 });
 
 test('explicit and shared-meridiem overnight ranges remain overnight', () => {
-  assert.equal(splitTaskTitle('11 pm–1 am · Night shift').time, '23:00–01:00');
-  assert.equal(splitTaskTitle('11 pm–1 · Night shift').time, '23:00–01:00');
-  assert.equal(splitTaskTitle('11–1 am · Night shift').time, '23:00–01:00');
-  assert.equal(splitTaskTitle('23:00–01:30 · Night shift').time, '23:00–01:30');
+  assert.equal(splitTaskTitle('11 pm–1 am · Night shift').time, '11:00 pm–1:00 am');
+  assert.equal(splitTaskTitle('11 pm–1 · Night shift').time, '11:00 pm–1:00 am');
+  assert.equal(splitTaskTitle('11–1 am · Night shift').time, '11:00 pm–1:00 am');
+  assert.equal(splitTaskTitle('11:00 pm–1:30 am · Night shift').time, '11:00 pm–1:30 am');
 });
 
 test('explicit 24-hour tokens can accompany a meridiem on the other endpoint', () => {
-  assert.equal(splitTaskTitle('13:00–2 pm · Review').time, '13:00–14:00');
-  assert.equal(splitTaskTitle('11 pm–00:30 · Review').time, '23:00–00:30');
+  assert.equal(splitTaskTitle('13:00–2 pm · Review').time, '1:00–2:00 pm');
+  assert.equal(splitTaskTitle('11 pm–00:30 · Review').time, '11:00 pm–12:30 am');
 });
 
 test('ordinary numeric titles, durations and dates are unchanged', () => {

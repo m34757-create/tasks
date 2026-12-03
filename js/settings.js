@@ -8,15 +8,22 @@ import { cfg as syncCfg, setCfg as setSyncCfg, callScript, sync, syncState } fro
 import { aiCfg, setAiCfg, PROVIDERS, listModels, complete } from './ai.js';
 import { parseRoster, parseCsv } from './roster.js';
 import * as A from './actions.js';
-import { render, toast } from './app.js';
+import { render, toast, go } from './app.js';
 import { wipe, getMeta, setMeta } from './db.js';
 import { checklistDone } from './views.js';
+import * as Notes from './drive-notes.js';
+import { openTagManager } from './tags.js';
+import { refreshNotionRoster } from './roster-view.js';
+import { formatClockTime } from './task-title.js';
 
 const $ = (s) => document.querySelector(s);
 const status = { sync: null, ai: null, roster: null, models: null };
 const TZS = ['Pacific/Auckland', 'Asia/Colombo', 'Australia/Sydney', 'Australia/Melbourne', 'Asia/Singapore', 'Asia/Dubai', 'Europe/London', 'America/Los_Angeles', 'UTC'];
 export function renderSettings() {
-  const s = syncCfg(), a = aiCfg(), r = rosterCfg(), p = prefs(); const rc = rosterCache();
+  const s = syncCfg(), a = aiCfg(), r = rosterCfg(), p = prefs(), w = Notes.workspaceConfig(); const rc = rosterCache();
+  const backup = w.lastBackup;
+  const backupTime = backup?.completedAt ? new Date(backup.completedAt).toLocaleString('en-NZ', { timeZone:p.tz, day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', hour12:true }) : '';
+  const workspaceUrl = /^https:\/\/drive\.google\.com\//.test(w.rootFolderUrl || '') ? w.rootFolderUrl : '';
   const st = (k) => status[k] ? `<div class="status ${status[k].ok ? 'ok' : 'bad'}">${esc(status[k].msg)}</div>` : '';
   const keyOnDevice = a.keys?.[a.provider];
   return `<h1 class="lt"><span style="color:var(--sec)">${icon('gear')}</span>Settings</h1>
@@ -25,16 +32,31 @@ export function renderSettings() {
     <label>Display mode<select class="field" data-p="theme">${Object.entries({auto:'Match device',light:'Light',dark:'Dark'}).map(([value, label]) => `<option value="${value}" ${p.theme === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
     <fieldset class="palettes"><legend>Color palette</legend>${Object.entries({things:'Things Blue',sage:'Sage',sand:'Sandstone',coast:'Coastal blue',plum:'Dusty plum'}).map(([id,name]) => `<label data-palette="${id}"><input type="radio" name="palette" data-p="palette" value="${id}" ${(p.palette || 'things') === id ? 'checked' : ''}><span class="sample" aria-hidden="true"></span>${name}</label>`).join('')}</fieldset>
   </div>
+  <h2>Tags</h2>
+  <div class="card"><p>Add your own tags, or rename and remove existing ones.</p><button class="btn sec" data-a="managetags">${icon('tag')}Manage tags</button></div>
+  <h2>Notes, files and backup</h2>
+  <p>Keep optional Markdown notes and attachments together in your private Tasks App folder. You can open and edit a note from any list, task or subtask.</p>
+  <div class="card">
+    <div class="workspace-status"><b>${workspaceUrl ? 'Drive folder connected' : 'Connect your Drive folder'}</b>${workspaceUrl ? `<a href="${esc(workspaceUrl)}" target="_blank" rel="noopener">Open Tasks App folder</a>` : ''}</div>
+    <p class="hint">${Notes.noteState.pending ? esc(Notes.noteState.pending + ' note(s) waiting to sync. ') : ''}${esc(Notes.noteState.error || (navigator.onLine ? 'Changes save on this device and sync when connected.' : 'Offline · your edits stay on this device until you reconnect.'))}</p>
+    <details ${workspaceUrl ? '' : 'open'}><summary class="hint">Folder and roster connection</summary><label>Tasks App Drive folder (link or ID)</label><input class="field" data-w="rootFolderId" value="${esc(w.rootFolderId || '')}" placeholder="Paste your folder link, or leave blank to create one"><label>Notion roster snapshot in Drive (optional link or ID)</label><input class="field" data-w="rosterFileId" value="${esc(w.rosterFileId || '')}" placeholder="The private roster JSON file"><div class="rowf" style="margin-top:10px"><button class="btn" data-a="saveworkspace">${workspaceUrl ? 'Save connection' : 'Connect folder'}</button></div></details>
+    <div class="rowf" style="margin-top:10px"><button class="btn sec" data-a="workspacecheck">Refresh connection</button><button class="btn ghost" data-a="openroster">Open roster</button></div>${st('workspace')}
+    <div class="hr"></div><b>Mac backup</b>
+    <p>${backupTime ? `Last successful Mac backup: <b>${esc(backupTime)}</b>. ${Number(backup.fileCount) || 0} files and ${Number(backup.taskCount) || 0} records.` : 'No successful Mac backup has been reported yet.'}</p>
+    <p class="hint">Install once on your Mac for hourly backups while you are logged in. Dated snapshots retain older versions, including files later deleted from Drive. The installer verifies the first backup before enabling the schedule.</p>
+    <a class="btn sec" href="backup/Tasks-Mac-Backup.zip" download="Tasks-Mac-Backup.zip">${icon('arrow')}Download Mac backup installer</a>
+    <p class="hint">Unzip the download and open Install-Tasks-Backup.command. Recovery and status tools are included.</p>
+  </div>
   <h2>Sync between your Mac and phone</h2>
-  <p>Your tasks sync through a small free script that runs in <b>your own Google account</b> and stores them in a Google Sheet in your Drive. Follow <b>SETUP.md</b> (step 2) to create it, then paste its two values here.</p>
+  <p>Your task data syncs through your Google account. These connection details are shared by your Mac, phone and backup installer.</p>
   <div class="card">
     <label>Web app URL (ends in /exec)</label><input class="field" data-s="url" value="${esc(s.url || '')}" placeholder="https://script.google.com/macros/s/…/exec">
     <label>Secret (from the script’s log)</label><input class="field" data-s="secret" type="password" value="${esc(s.secret || '')}" autocomplete="off">
-    <div class="rowf" style="margin-top:10px"><button class="btn" data-a="savesync">Save and test</button><button class="btn sec" data-a="syncnow">Sync now</button>${s.url ? `<span class="hint">Status: ${esc(syncState.status)}${syncState.last ? ' · last ' + new Date(syncState.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}${syncState.error ? ' · ' + esc(syncState.error) : ''}</span>` : ''}</div>${st('sync')}
+    <div class="rowf" style="margin-top:10px"><button class="btn" data-a="savesync">Save and test</button><button class="btn sec" data-a="syncnow">Sync now</button>${s.url ? `<span class="hint">Status: ${esc(syncState.status)}${syncState.last ? ' · last ' + new Date(syncState.last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : ''}${syncState.error ? ' · ' + esc(syncState.error) : ''}</span>` : ''}</div>${st('sync')}
     <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--text)"><input type="checkbox" data-a="emailrem" ${p.emailReminders ? 'checked' : ''} ${s.url ? '' : 'disabled'}> Email me reminders (works even when the app is closed)</label>
   </div>
   <h2>AI</h2>
-  <p><b>Ask AI</b> can add, edit, move, complete, and remove tasks using the provider and model selected below. Your requests apply directly, with Undo for each change. It also powers task suggestions, daily plans, and inbox triage. Choose <b>Test AI</b> to check your connection. API usage is billed separately from ChatGPT subscriptions. With a ChatGPT subscription alone, use <b>Copy for ChatGPT</b> and <b>Paste ChatGPT’s reply</b> in a task. Don’t put patient-identifiable information in notes you send to AI.</p>
+  <p><b>Ask AI</b> can add, edit, move, complete, and remove tasks using the provider and model selected below. Your requests apply directly, with Undo for each change. It also powers task suggestions, daily plans, and organizing tasks. Choose <b>Test AI</b> to check your connection. API usage is billed separately from ChatGPT subscriptions. With a ChatGPT subscription alone, use <b>Copy for ChatGPT</b> and <b>Paste ChatGPT’s reply</b> in a task. Don’t put patient-identifiable information in notes you send to AI.</p>
   <div class="card">
     <label>Provider</label><select class="field" data-ai="provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${a.provider === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
     ${a.provider !== 'demo' ? `
@@ -47,17 +69,18 @@ export function renderSettings() {
     <div class="rowf" style="margin-top:10px"><button class="btn ai" data-a="testai">Test AI</button></div>${st('ai')}
     <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--text)"><input type="checkbox" data-a="autoplan" ${p.autoPlan ? 'checked' : ''}> Plan my day automatically when I first open Today (uses one AI request a day)</label>
   </div>
-  <h2>Roster</h2>
-  <p>Shows your shifts above Today and in Upcoming (read-only). Reads the Google Sheet through your Google script, so it works with private sheets you can open. Refreshes when you open the app and every 6 hours.</p>
+  <details class="legacy-roster"><summary>Optional direct Google Sheets roster</summary>
+  <p class="hint">Use the Roster view for your Notion schedule. This optional additional connection can show a Google Sheets roster in Today and Upcoming.</p>
   <div class="card">
     <label>Roster Google Sheet link</label><input class="field" data-r="sheetUrl" value="${esc(r.sheetUrl || '')}" placeholder="https://docs.google.com/spreadsheets/d/…">
     <label>Tab name(s) — blank = first tab, * = all tabs, or “Week 49, Week 50”</label><input class="field" data-r="tab" value="${esc(r.tab || '')}">
     <label>Your name as it appears in the roster (for a grid with one row per person)</label><input class="field" data-r="name" value="${esc(r.name || '')}" placeholder="e.g. Achira or A Dilanka">
     <label>Shift codes (optional): CODE=start-end, separated by commas</label><input class="field" data-r="codes" value="${esc(r.codes || '')}" placeholder="D=08:00-16:30, N=21:00-07:30, LD=08:00-22:00, OFF=off">
     <label>Layout</label><select class="field" data-r="layout"><option value="auto" ${r.layout === 'auto' ? 'selected' : ''}>Detect automatically</option><option value="table" ${r.layout === 'table' ? 'selected' : ''}>Table: one row per shift (Date, Start, End, Shift)</option><option value="grid" ${r.layout === 'grid' ? 'selected' : ''}>Grid: dates across the top, one row per person</option></select>
-    <div class="rowf" style="margin-top:10px"><button class="btn" data-a="saveroster">Save and load</button>${rc?.fetchedAt ? `<span class="hint">${rc.events?.length || 0} shifts · loaded ${new Date(rc.fetchedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · layout: ${esc(rc.layout || '')}</span>` : ''}</div>${st('roster')}
-    ${rc?.events?.length ? `<details style="margin-top:8px"><summary class="hint">Preview what was read</summary><div class="hint" style="font-family:ui-monospace,monospace;white-space:pre;overflow:auto;max-height:180px">${rc.events.slice(0, 40).map(e => `${e.date}  ${e.start || '--:--'}–${e.end || '--:--'}  ${esc(e.title)}`).join('\n')}</div></details>` : ''}
+    <div class="rowf" style="margin-top:10px"><button class="btn" data-a="saveroster">Save and load</button>${rc?.fetchedAt ? `<span class="hint">${rc.events?.length || 0} shifts · loaded ${new Date(rc.fetchedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })} · layout: ${esc(rc.layout || '')}</span>` : ''}</div>${st('roster')}
+    ${rc?.events?.length ? `<details style="margin-top:8px"><summary class="hint">Preview what was read</summary><div class="hint" style="font-family:ui-monospace,monospace;white-space:pre;overflow:auto;max-height:180px">${rc.events.slice(0, 40).map(e => `${e.date}  ${formatClockTime(e.start) || '—'}–${formatClockTime(e.end) || '—'}  ${esc(e.title)}`).join('\n')}</div></details>` : ''}
   </div>
+  </details>
   <h2>Time zone</h2>
   <div class="card">
     <p>Today, “overdue” and reminders use your planning time zone. Deadlines are dates and never shift. This device is in <b>${esc(deviceTz())}</b>.</p>
@@ -77,7 +100,7 @@ export function renderSettings() {
     <div class="rowf" style="margin-top:10px"><button class="btn ghost" data-a="signout" style="color:var(--red)">Remove all data from this device</button></div>
     <p class="hint" style="margin-top:6px">Removes tasks, keys and settings from this browser only. Your Google Sheet keeps everything.</p>
   </div>
-  <p class="hint" style="margin:24px 0">Tasks · v1.2.1 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
+  <p class="hint" style="margin:24px 0">Tasks · v1.3.0 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
 }
 function val(sel) { return $(sel)?.value?.trim() ?? ''; }
 document.addEventListener('change', async (e) => {
@@ -94,6 +117,24 @@ document.addEventListener('change', async (e) => {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('.set [data-a]'); if (!b || b.tagName === 'INPUT') return; e.preventDefault();
   const a = b.dataset.a;
+  if (a === 'managetags') { openTagManager(); return; }
+  if (a === 'openroster') { go('roster'); return; }
+  if (a === 'saveworkspace' || a === 'workspacecheck') {
+    const parseId = value => { if (!value) return ''; const match = value.match(/(?:\/folders\/|\/d\/|[?&]id=)([A-Za-z0-9_-]+)/); return match ? match[1] : value; };
+    const rootFolderId = parseId(val('[data-w="rootFolderId"]'));
+    const rosterFileId = parseId(val('[data-w="rosterFileId"]'));
+    status.workspace = { ok:true, msg:'Connecting…' }; render(true);
+    try {
+      if (a === 'saveworkspace') {
+        await Notes.connectWorkspace(rootFolderId, rosterFileId ? {rosterFileId} : {});
+        if (rosterFileId) Notes.setWorkspaceConfig({rosterFileId});
+      } else await Notes.refreshWorkspaceStatus();
+      await Notes.syncDriveNotes({force:true});
+      await refreshNotionRoster({force:true});
+      status.workspace = { ok: !Notes.noteState.error, msg: Notes.noteState.error || 'Drive connection refreshed. Notes and files are queued for sync.' };
+    } catch (err) { status.workspace = {ok:false, msg:err.message}; }
+    render(true); return;
+  }
   if (a === 'savesync') {
     const url = val('[data-s="url"]'), secret = val('[data-s="secret"]');
     if (!/^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/.test(url)) { status.sync = { ok: false, msg: 'The URL should look like https://script.google.com/macros/s/…/exec' }; return render(true); }
@@ -133,7 +174,7 @@ document.addEventListener('click', async (e) => {
 });
 function download(name, text, type) { const u = URL.createObjectURL(new Blob([text], { type })); const l = document.createElement('a'); l.href = u; l.download = name; document.body.appendChild(l); l.click(); l.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
 function toMarkdown() {
-  const out = []; const name = (t) => { const c = t.container || {}; return c.id ? (store.recs.get(c.id)?.title || '') : 'Inbox'; };
+  const out = []; const name = (t) => { const c = t.container || {}; return c.id ? (store.recs.get(c.id)?.title || '') : 'Unassigned'; };
   for (const t of all('task').filter(t => !t.trashedAt)) {
     out.push(`## ${t.status === 'open' ? '[ ]' : '[x]'} ${t.title}\n\n- List: ${name(t)}\n- Start: ${t.start?.date || t.start?.kind || ''}\n- Deadline: ${t.deadline || ''}\n- Tags: ${(t.tags || []).join(', ')}\n\n${t.note || ''}\n\n${(t.checklist || []).map(c => `- [${checklistDone(c) ? 'x' : ' '}] ${c.text}`).join('\n')}\n${(t.sources || []).map(s => `- Source: ${s.title} ${s.url || ''}`).join('\n')}\n`);
   }
