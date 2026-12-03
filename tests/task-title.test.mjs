@@ -87,3 +87,21 @@ test('the stored input is unchanged and output remains plain text', () => {
 test('nonstring values are not coerced into titles', () => {
   for (const value of [null, undefined, 830, {}, []]) assert.equal(splitTaskTitle(value), null);
 });
+
+test('an Optional time prefix is formatted while optional meaning remains visible', () => {
+  const original = 'Optional: 4:30–4:50 pm · Check next week’s roster and choose two FRCR study priorities.';
+  assert.deepEqual(splitTaskTitle(original), {
+    time: '4:30–4:50 pm',
+    title: 'Optional: Check next week’s roster and choose two FRCR study priorities.',
+    fixed: false,
+    originalTime: '4:30–4:50 pm',
+  });
+  assert.equal(splitTaskTitle('OPTIONAL: 8 am · Read a chapter').title, 'Optional: Read a chapter');
+  assert.equal(original, 'Optional: 4:30–4:50 pm · Check next week’s roster and choose two FRCR study priorities.');
+});
+
+test('untimed or malformed Optional titles keep their original presentation', () => {
+  for (const title of ['Optional: Read a chapter', 'Optional: 20 questions', 'Optional: 4:99 pm · Review', 'Optional: 25:00 · Review', 'Optional: 4:30 pm', 'Optional: 4:30 pm ·']) {
+    assert.equal(splitTaskTitle(title), null, title);
+  }
+});

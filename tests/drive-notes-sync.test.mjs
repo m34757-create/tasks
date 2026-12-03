@@ -4,11 +4,11 @@ import crypto from 'node:crypto';
 
 // Exercise the actual store, task sync and note sync together. The server is a
 // revision-aware transport fixture; no browser, Google account or user data.
-const storage = new Map(), realTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout;
+const storage = new Map(), events = new Map(), realTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout;
 globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) };
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
 globalThis.location = { origin: 'https://tasks.example.test', pathname: '/' };
-globalThis.addEventListener = () => {};
+globalThis.addEventListener = (type, fn) => { if (!events.has(type)) events.set(type, []); events.get(type).push(fn); };
 globalThis.setTimeout = () => 1;
 globalThis.clearTimeout = () => {};
 
@@ -96,6 +96,38 @@ test('connecting a workspace and starting note sync clear stale setup or previou
     release.resolve(); await syncing;
     assert.equal(noteState.status, 'ok'); assert.equal(noteState.error, null);
   } finally { off(); }
+});
+
+test('a long clean-note sweep rests for five minutes after completion while edits and force refresh still sync', async () => {
+  const originalNow = Date.now; let now = originalNow(); Date.now = () => now;
+  try {
+    for (let i = 0; i < 76; i++) seed('large-sweep-' + i, { note: 'Initial detail ' + i });
+    const slowBatch = async () => { now += 20000; holdNotes = slowBatch; };
+    holdNotes = slowBatch;
+    await syncDriveNotes({ force: true }); holdNotes = null;
+    assert.equal(calls.filter(request => request.action === 'noteSync').length, 8);
+    assert.equal(noteState.pending, 0);
+    // Earlier batches are already more than a minute old. Ordinary task polls
+    // must not restart the sweep while its completion cooldown is active.
+    for (let minute = 0; minute < 3; minute++) { now += 60000; await syncDriveNotes(); }
+    assert.equal(calls.filter(request => request.action === 'noteSync').length, 8);
+    setNoteMarkdown('large-sweep-0', 'Fresh local edit'); await syncDriveNotes();
+    const write = calls.filter(request => request.action === 'noteSync').at(-1);
+    assert.equal(write.entries.length, 1); assert.equal(write.entries[0].markdown, 'Fresh local edit');
+    await syncDriveNotes({ force: true });
+    assert.equal(calls.filter(request => request.action === 'noteSync').length, 17);
+    now += 5 * 60000 + 1; await syncDriveNotes();
+    assert.equal(calls.filter(request => request.action === 'noteSync').length, 25);
+  } finally { Date.now = originalNow; }
+});
+
+test('reconnecting checks clean Drive notes immediately even within the background interval', async () => {
+  seed('reconnect-check', { note: 'Original' }); await syncDriveNotes({ force: true });
+  notes.get('reconnect-check').text = 'Edited in Drive while this device was away';
+  for (const fn of events.get('online') || []) fn();
+  await syncDriveNotes();
+  assert.equal(get('reconnect-check').note, 'Edited in Drive while this device was away');
+  assert.equal(noteState.pending, 0);
 });
 
 test('typing against an older displayed note retains a simultaneous remote note edit', () => {

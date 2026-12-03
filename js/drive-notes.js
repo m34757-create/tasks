@@ -11,8 +11,9 @@ export const noteState = { status: 'off', pending: 0, last: null, error: null, r
 const listeners = new Set();
 export const onNotes = fn => { listeners.add(fn); return () => listeners.delete(fn); };
 const emit = () => { listeners.forEach(fn => fn(noteState)); updateOpenDialog(); };
-let metadata = {}, initialized = false, timer, capabilityAt = 0, capability = null, dialog = null;
+let metadata = {}, initialized = false, timer, capabilityAt = 0, capability = null, dialog = null, nextCleanRefreshAt = 0;
 const KEY = 'driveNotesV1';
+const CLEAN_REFRESH_MS = 5 * 60 * 1000;
 const online = () => typeof navigator === 'undefined' || navigator.onLine !== false;
 export function workspaceConfig() { try { return JSON.parse(localStorage.getItem('tasksWorkspace') || '{}'); } catch { return {}; } }
 export function setWorkspaceConfig(value) { localStorage.setItem('tasksWorkspace', JSON.stringify({ ...workspaceConfig(), ...value })); }
@@ -66,7 +67,7 @@ export async function initDriveNotes() {
   noteState.persistent = await hasPersistentStorage();
   on(() => { countPending(); schedule(); });
   addSyncExtension(() => syncDriveNotes({ fromSync: true }));
-  addEventListener('online', () => schedule(100));
+  addEventListener('online', () => { nextCleanRefreshAt = 0; schedule(100); });
   addEventListener('offline', () => { noteState.status = 'offline'; countPending(); emit(); });
   if (typeof document !== 'undefined' && !document.querySelector('[data-note-css]')) {
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./drive-notes.css', import.meta.url).href; css.dataset.noteCss = ''; document.head.appendChild(css);
@@ -155,7 +156,8 @@ export async function syncDriveNotes({ fromSync = false, force = false } = {}) {
     if (!capability || force || Date.now() - capabilityAt > 60000) await refreshWorkspaceStatus();
     if (!capability?.configured) { noteState.status = 'setup'; noteState.error = 'Connect a Drive folder in Settings to sync notes and attachments.'; return; }
     await uploadFiles();
-    const docs = candidates().filter(t => force || !metadata[t.key]?.checkedAt || Date.now() - metadata[t.key].checkedAt > 60000 || markdown(t) !== metadata[t.key]?.baseMarkdown || metadata[t.key]?.restore);
+    const refreshClean = force || Date.now() >= nextCleanRefreshAt;
+    const docs = candidates().filter(t => refreshClean || !metadata[t.key]?.checkedAt || markdown(t) !== metadata[t.key]?.baseMarkdown || metadata[t.key]?.restore);
     for (let start = 0; start < docs.length; start += 10) {
       const batch = docs.slice(start, start + 10).filter(t => !metadata[t.key]?.conflict && (!metadata[t.key]?.missing || metadata[t.key]?.restore));
       if (!batch.length) continue;
@@ -183,6 +185,11 @@ export async function syncDriveNotes({ fromSync = false, force = false } = {}) {
       }
       await saveMetadata(); await flush();
     }
+    // Start the quiet period after the entire sweep finishes. With many notes,
+    // early batches may already be minutes old when the final batch returns;
+    // using each note's age would immediately queue them again. Local changes,
+    // new files, reconnects and an explicit Sync still bypass this interval.
+    if (refreshClean) nextCleanRefreshAt = Date.now() + CLEAN_REFRESH_MS;
     const problems = candidates().map(t => metadata[t.key]).filter(m => m?.conflict || m?.missing || m?.error);
     countPending(); noteState.status = problems.length ? 'attention' : noteState.pending ? 'queued' : 'ok';
     noteState.error = problems.length ? 'Some notes need review. Open their note to resolve a conflict or restore a deleted file.' : null; noteState.lastAttempt = Date.now(); if (noteState.status === 'ok') noteState.last = Date.now();

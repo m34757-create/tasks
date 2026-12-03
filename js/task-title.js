@@ -52,6 +52,8 @@ export function splitTaskTitle(value) {
   const fixedPrefix = source.match(/^fixed\s*:\s*/i);
   const fixed = !!fixedPrefix;
   if (fixed) source = source.slice(fixedPrefix[0].length);
+  const optionalPrefix = !fixed && source.match(/^optional\s*:\s*/i);
+  if (optionalPrefix) source = source.slice(optionalPrefix[0].length);
   const first = readClock(source);
   if (!first) return null;
 
@@ -86,7 +88,8 @@ export function splitTaskTitle(value) {
   }
   return {
     time: formatClockRange(startMinutes, endMinutes),
-    title,
+    // Optional is a task qualifier, so retain it in the visible description.
+    title: optionalPrefix ? `Optional: ${title}` : title,
     fixed,
     originalTime: source.slice(0, end),
   };
