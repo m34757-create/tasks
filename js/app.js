@@ -175,7 +175,7 @@ function connectionIndicator() {
   if (notes.persistent === false) { label = 'Storage unavailable'; cls = 'err'; detail = 'Edits remain in this tab only. Enable browser storage before closing it.'; }
   else if (offline) { label = 'Offline'; cls = 'off'; detail = 'Changes stay on this device and sync when you reconnect.'; }
   else if (!syncCfg().url) { label = 'On this device'; cls = 'off'; detail = 'Connect Drive in Settings to sync devices.'; }
-  else if (syncState.running || notes.status === 'syncing') { label = 'Syncing…'; cls = 'busy'; }
+  else if (syncState.running || notes.status === 'syncing') { label = 'Syncing…'; cls = 'busy'; detail = 'Uploading saved changes and checking Drive.'; }
   else if (syncState.status === 'error' || notes.error) { label = 'Sync needs attention'; cls = 'err'; detail = syncState.error || notes.error; }
   else if (dirty || notes.pending) { label = `${dirty + (notes.pending || 0)} pending`; cls = 'off'; detail = 'Saved on this device; waiting to sync.'; }
   else if (syncState.last) detail = `Last synced ${new Date(syncState.last).toLocaleTimeString('en-NZ', { hour:'numeric', minute:'2-digit', hour12:true })}`;

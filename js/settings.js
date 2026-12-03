@@ -129,9 +129,9 @@ document.addEventListener('click', async (e) => {
         await Notes.connectWorkspace(rootFolderId, rosterFileId ? {rosterFileId} : {});
         if (rosterFileId) Notes.setWorkspaceConfig({rosterFileId});
       } else await Notes.refreshWorkspaceStatus();
-      await Notes.syncDriveNotes({force:true});
-      await refreshNotionRoster({force:true});
-      status.workspace = { ok: !Notes.noteState.error, msg: Notes.noteState.error || 'Drive connection refreshed. Notes and files are queued for sync.' };
+      status.workspace = {ok:true, msg:'Drive folder connected. Notes and files sync in the background.'}; render(true);
+      await Promise.all([Notes.syncDriveNotes({force:true}), refreshNotionRoster({force:true})]);
+      status.workspace = { ok: !Notes.noteState.error, msg: Notes.noteState.error || (Notes.noteState.pending ? 'Drive connection ready. Remaining notes and files will continue syncing.' : 'Drive connection ready. Notes and files are up to date.') };
     } catch (err) { status.workspace = {ok:false, msg:err.message}; }
     render(true); return;
   }

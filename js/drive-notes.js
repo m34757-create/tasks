@@ -87,6 +87,8 @@ export async function connectWorkspace(rootFolderId, extra = {}) {
   const result = await callScript('workspaceSetup', { rootFolderId: rootFolderId || workspaceConfig().rootFolderId || undefined, ...extra });
   capability = result; capabilityAt = Date.now();
   setWorkspaceConfig({ rootFolderId: result.rootFolderId, rootFolderUrl: result.rootFolderUrl, lastBackup: result.lastBackup || null });
+  countPending(); noteState.error = null;
+  noteState.status = noteState.running ? 'syncing' : online() ? 'queued' : 'offline';
   schedule(100); emit(); return result;
 }
 
@@ -148,7 +150,7 @@ export async function syncDriveNotes({ fromSync = false, force = false } = {}) {
   countPending();
   if (!cfg().url) { noteState.status = 'off'; noteState.error = null; emit(); return; }
   if (!online()) { noteState.status = 'offline'; emit(); return; }
-  noteState.running = true; noteState.status = 'syncing'; emit();
+  noteState.running = true; noteState.status = 'syncing'; noteState.error = null; emit();
   try {
     if (!capability || force || Date.now() - capabilityAt > 60000) await refreshWorkspaceStatus();
     if (!capability?.configured) { noteState.status = 'setup'; noteState.error = 'Connect a Drive folder in Settings to sync notes and attachments.'; return; }

@@ -13,7 +13,7 @@ globalThis.setTimeout = () => 1;
 globalThis.clearTimeout = () => {};
 
 const { store, get, create, mutate, flush, beginEdit, endEdit, undo } = await import('../js/store.js');
-const { initDriveNotes, syncDriveNotes, setNoteMarkdown, restoreDriveNote, attachFile, noteState, noteSummary } = await import('../js/drive-notes.js');
+const { initDriveNotes, syncDriveNotes, setNoteMarkdown, restoreDriveNote, attachFile, noteState, noteSummary, connectWorkspace, onNotes } = await import('../js/drive-notes.js');
 const { sync, syncState } = await import('../js/sync.js');
 const { setMeta, putLocalFile } = await import('../js/db.js');
 let notes, records, calls, revision, nextFile, mode, holdNotes, holdTasks;
@@ -24,7 +24,7 @@ function seed(id, extra = {}) { return create({ id, kind: 'task', title: 'Test t
 function reply(value) { return { text: async () => JSON.stringify(value) }; }
 globalThis.fetch = async (url, options) => {
   const request = JSON.parse(options.body); calls.push(request);
-  if (request.action === 'workspaceStatus') return reply(mode === 'old' ? { ok: false, error: 'Unknown action: workspaceStatus' } : { ok: true, driveNotes: true, configured: true, rootFolderId: 'test-root', rootFolderUrl: 'https://drive.google.com/drive/folders/test-root' });
+  if (request.action === 'workspaceStatus' || request.action === 'workspaceSetup') return reply(mode === 'old' ? { ok: false, error: 'Unknown action: workspaceStatus' } : { ok: true, driveNotes: true, configured: true, rootFolderId: 'test-root', rootFolderUrl: 'https://drive.google.com/drive/folders/test-root' });
   if (request.action === 'noteAttach') {
     const bytes = Buffer.from(request.dataBase64, 'base64');
     return reply({ ok: true, fileId: 'attachment-' + nextFile++, url: 'https://drive.google.com/file/d/test-attachment/view', sha256: hash(bytes), size: bytes.length });
@@ -78,6 +78,24 @@ test('an edit made while a Drive write is in flight remains pending and is sent 
   assert.equal(noteState.pending, 1); assert.equal(noteState.status, 'queued');
   await syncDriveNotes({ force: true });
   assert.equal(notes.get('in-flight').text, 'Latest edit'); assert.equal(noteState.pending, 0);
+});
+
+test('connecting a workspace and starting note sync clear stale setup or previous-attempt errors immediately', async () => {
+  seed('fresh-connection', { note: 'Waiting for its first upload' });
+  noteState.status = 'setup'; noteState.error = 'Connect a Drive folder in Settings to sync notes and attachments.';
+  const transitions = [], off = onNotes(state => transitions.push({ status: state.status, error: state.error, pending: state.pending }));
+  try {
+    await connectWorkspace('test-root');
+    assert.deepEqual(transitions.at(-1), { status: 'queued', error: null, pending: 1 });
+    assert.equal(calls.some(request => request.action === 'noteSync'), false);
+    noteState.error = 'An earlier request failed';
+    const entered = deferred(), release = deferred();
+    holdNotes = async () => { entered.resolve(); await release.promise; };
+    const syncing = syncDriveNotes({ force: true }); await entered.promise;
+    assert.deepEqual(transitions.at(-1), { status: 'syncing', error: null, pending: 1 });
+    release.resolve(); await syncing;
+    assert.equal(noteState.status, 'ok'); assert.equal(noteState.error, null);
+  } finally { off(); }
 });
 
 test('typing against an older displayed note retains a simultaneous remote note edit', () => {
