@@ -22,7 +22,7 @@ export function setAiCfg(c) { localStorage.setItem('ai', JSON.stringify(c)); }
 
 function build(c, { system, user, json = true }) {
   const p = c.provider, model = c.model;
-  if (p === 'openai' && model === PROVIDERS.openai.defaultModel) {
+  if (p === 'openai') {
     // Responses validates JSON mode against input, separately from instructions.
     const input = json ? `${user}\n\nReturn a JSON object.` : user;
     return {
@@ -72,9 +72,11 @@ async function send(c, req) {
   }
   if (status === 401 || status === 403) throw new Error(`The ${PROVIDERS[c.provider].name} key was rejected (${status}).`);
   if (status === 429 && c.provider === 'openai') {
-    let code;
-    try { code = JSON.parse(text).error?.code; } catch {}
-    throw new Error(code === 'insufficient_quota' ? 'Check billing and available credit for your OpenAI API project.' : 'OpenAI rate limit reached. Wait a moment and try again.');
+    let error = {};
+    try { error = JSON.parse(text).error || {}; } catch {}
+    const detail = String(error.message || '').replace(/sk-[A-Za-z0-9_-]+/g, '[redacted]').slice(0, 700);
+    const quota = error.code === 'insufficient_quota' || error.type === 'insufficient_quota';
+    throw new Error((quota ? 'Check billing and available credit for your OpenAI API project.' : 'OpenAI request limit reached. Check the model’s request and token limits in your API project.') + (detail ? ' ' + detail : ''));
   }
   if (status === 429) throw new Error('Rate limit reached (free tiers allow only a few requests per minute). Wait a minute and try again.');
   if (status >= 400) { let msg = text; try { const j = JSON.parse(text); msg = j.error?.message || j.error || text; } catch {} throw new Error(`AI error ${status}: ${String(msg).slice(0, 300)}`); }
