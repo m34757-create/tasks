@@ -1,5 +1,5 @@
 // Offline app shell. Data lives in IndexedDB; this only caches the app's own files.
-const V = 'tasks-v1.0.5';
+const V = 'tasks-v1.0.6';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/app.js', 'js/ai.js', 'js/actions.js', 'js/db.js', 'js/dialogs.js', 'js/editor.js', 'js/icons.js', 'js/merge.js', 'js/repeat.js', 'js/roster.js', 'js/seed.js', 'js/settings.js', 'js/state.js', 'js/store.js', 'js/sync.js', 'js/tz.js', 'js/util.js', 'js/views.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });

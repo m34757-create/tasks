@@ -20,6 +20,50 @@ export const isPhone = () => matchMedia('(max-width: 820px)').matches;
 const COLORS = { inbox: 'var(--c-inbox)', today: 'var(--c-today)', upcoming: 'var(--c-upc)', anytime: 'var(--c-any)', someday: 'var(--c-some)', logbook: 'var(--c-log)', trash: 'var(--c-trash)' };
 const LISTS = [['inbox', 'inbox', 'Inbox'], ['today', 'star', 'Today'], ['upcoming', 'cal', 'Upcoming'], ['anytime', 'layers', 'Anytime'], ['someday', 'box', 'Someday'], ['logbook', 'book', 'Logbook'], ['trash', 'trash', 'Trash']];
 
+// Persist the sidebar width on this device.
+const widthKey = 'tasksSidebarWidth';
+const limitWidth = width => Math.round(Math.max(220, Math.min(innerWidth * .45, width)));
+function resizeSidebar(width, save = false) {
+  const next = limitWidth(width);
+  document.documentElement.style.setProperty('--sidebar-width', next + 'px');
+  const divider = $('.column-divider');
+  divider?.setAttribute('aria-valuenow', next);
+  divider?.setAttribute('aria-valuemax', Math.floor(innerWidth * .45));
+  if (save) { try { localStorage.setItem(widthKey, next); } catch {} }
+}
+try {
+  const saved = Number(localStorage.getItem(widthKey));
+  if (saved >= 220) resizeSidebar(saved);
+} catch {}
+document.addEventListener('pointerdown', event => {
+  if (!event.target.closest('.column-divider') || event.button !== 0 || isPhone()) return;
+  event.preventDefault();
+  const initialX = event.clientX;
+  const initialWidth = $('.side').getBoundingClientRect().width;
+  document.body.classList.add('resizing-columns');
+  const move = e => { if (e.pointerId === event.pointerId) resizeSidebar(initialWidth + e.clientX - initialX); };
+  const finish = e => {
+    if (e.pointerId !== event.pointerId) return;
+    resizeSidebar($('.side').getBoundingClientRect().width, true);
+    document.body.classList.remove('resizing-columns');
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', finish);
+    window.removeEventListener('pointercancel', finish);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
+});
+document.addEventListener('keydown', event => {
+  if (!event.target.matches('.column-divider')) return;
+  const widths = { ArrowLeft: -16, ArrowRight: 16 };
+  if (!(event.key in widths)) return;
+  event.preventDefault();
+  resizeSidebar($('.side').getBoundingClientRect().width + widths[event.key], true);
+});
+document.addEventListener('dblclick', event => {
+  if (event.target.closest('.column-divider')) resizeSidebar(280, true);
+});
 // ---------------- routing ----------------
 export function go(view, id = null, { replace = false } = {}) {
   const h = '#/' + view + (id ? '/' + id : '');
@@ -58,7 +102,7 @@ export function render(force = false) {
   const app = $('#app'); const scroll = $('.list')?.scrollTop || 0; const sheetScroll = $('.sheet')?.scrollTop || 0;
   const active = document.activeElement; const activeKey = active?.dataset?.key;
   document.documentElement.dataset.theme = prefs().theme === 'auto' ? '' : prefs().theme;
-  app.innerHTML = sidebar() + `<main class="main">${mainView()}${ui.sheetId ? E.sheet(ui.sheetId) : ''}${toolbar()}${bulkbar()}</main>`;
+  app.innerHTML = sidebar() + `<div class="column-divider" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="${Math.floor(innerWidth * .45)}" aria-valuenow="${Math.round($('.side')?.getBoundingClientRect().width || 280)}" tabindex="0" title="Drag to resize · double-click to reset"></div>` + `<main class="main">${mainView()}${ui.sheetId ? E.sheet(ui.sheetId) : ''}${toolbar()}${bulkbar()}</main>`;
   const l = $('.list'); if (l) l.scrollTop = scroll; const sh = $('.sheet'); if (sh) sh.scrollTop = sheetScroll;
   if (activeKey) { const el = $(`[data-key="${CSS.escape(activeKey)}"]`); if (el) el.focus({ preventScroll: true }); }
   E.afterRender(); autoGrow();
