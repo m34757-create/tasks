@@ -77,7 +77,7 @@ export function renderSettings() {
     <div class="rowf" style="margin-top:10px"><button class="btn ghost" data-a="signout" style="color:var(--red)">Remove all data from this device</button></div>
     <p class="hint" style="margin-top:6px">Removes tasks, keys and settings from this browser only. Your Google Sheet keeps everything.</p>
   </div>
-  <p class="hint" style="margin:24px 0">Tasks · v1.2.0 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
+  <p class="hint" style="margin:24px 0">Tasks · v1.2.1 · <button data-a="updateapp" class="note-control">Check for updates</button> · <a href="#" data-a="help">Keyboard shortcuts</a></p>`;
 }
 function val(sel) { return $(sel)?.value?.trim() ?? ''; }
 document.addEventListener('change', async (e) => {

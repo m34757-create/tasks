@@ -13,6 +13,7 @@ import * as E from './editor.js';
 import { renderSettings, refreshRoster } from './settings.js';
 import { aiCfg, planDay, triage } from './ai.js';
 import { openTaskAssistant } from './ai-assistant.js';
+import { splitTaskTitle } from './task-title.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -169,7 +170,19 @@ function topbar(title) {
   return `<div class="topbar hide-desk"><button class="iconbtn" data-act="nav" aria-label="Lists">${icon('menu')}</button><span class="sp"></span><button class="iconbtn" data-act="find" aria-label="Search">${icon('search')}</button><button class="iconbtn" data-act="undo" aria-label="Undo">${icon('undo')}</button></div>`;
 }
 function toolbar() {
-  return `<div class="tb" role="toolbar" aria-label="Commands"><button data-act="new">${icon('plus')}New</button><button data-act="when">${icon('cal')}When</button><button data-act="move">${icon('arrow')}Move</button><button data-act="find">${icon('search')}Find</button><button class="assistant-launch" data-act="askai" title="Manage tasks with AI (Shift+A)" aria-haspopup="dialog">${icon('ask')}Ask AI</button></div><button class="assistant-fab" data-act="askai" aria-haspopup="dialog">${icon('ask')}Ask AI</button><button class="fab" data-act="quick" aria-label="New task">${icon('plus')}</button>`;
+  // Main actions live above the list. A phone's full-screen editor still needs
+  // its own visible route to the global task assistant.
+  return ui.sheetId ? `<button class="assistant-fab" data-act="askai" aria-haspopup="dialog">${icon('ask')}Ask AI</button>` : '';
+}
+function listActions({ create = true, selectionTools = true } = {}) {
+  return `<div class="list-actions" role="toolbar" aria-label="Task actions">
+    <div class="list-actions-secondary">${selectionTools ? `<button data-act="when" aria-label="When" title="Schedule selected tasks (S)">${icon('cal')}<span>When</span></button><button data-act="move" aria-label="Move" title="Move selected tasks (M)">${icon('arrow')}<span>Move</span></button>` : ''}<button data-act="find" aria-label="Find" title="Find tasks (/)">${icon('search')}<span>Find</span></button><button data-act="undo" aria-label="Undo" title="Undo the last change">${icon('undo')}<span>Undo</span></button></div>
+    <div class="list-actions-primary">${create ? `<button class="new-task-button" data-act="new" title="New task (N)">${icon('plus')}<span>New task</span></button>` : ''}<button class="ask-ai-button" data-act="askai" title="Manage tasks with AI (Shift+A)" aria-haspopup="dialog">${icon('ask')}<span>Ask AI</span></button></div>
+  </div>`;
+}
+function taskTitleMarkup(title, { parts = splitTaskTitle(title), marker = '', suffix = '' } = {}) {
+  if (!parts) return marker + (esc(title) || '<span style="color:var(--ter)">New task</span>') + suffix;
+  return `<span class="task-time ${parts.fixed ? 'is-fixed' : ''}" title="${esc(parts.originalTime)}" aria-label="${esc((parts.fixed ? 'Fixed time: ' : '') + parts.originalTime)}">${marker}${esc(parts.time)}</span> <span class="task-timed-text">${esc(parts.title)}${parts.fixed ? '<span class="fixed-time-label">Fixed</span>' : ''}${suffix}</span>`;
 }
 function bulkbar() {
   if (ui.sel.length < 2) return '';
@@ -202,9 +215,11 @@ export function row(t, { showProject = true, showStart = false, ctx = '', dateLa
   const marker = ['project','area','anytime','search'].includes(ctx) && t.status === 'open' && V.inToday(t, d) ? `<span class="task-marker ${t.evening && t.start?.date === d ? 'evening' : 'today'}" title="${t.evening && t.start?.date === d ? 'This Evening' : 'Today'}">${icon(t.evening && t.start?.date === d ? 'moon' : 'star')}</span>` : '';
   const tags = (t.tags || []).slice(0, 2).map(g => `<span class="tagp">${esc(g)}</span>`).join('');
   const some = t.start?.kind === 'someday' ? 'some' : '';
-  return `<div class="row task-row ${context ? 'has-context' : ''} ${sel ? 'sel' : ''} ${done ? 'done' : ''} ${cancelled ? 'cancelled' : ''}" role="option" aria-selected="${sel}" tabindex="${sel || (!ui.sel.length && 0) ? 0 : -1}" data-row="${t.id}" data-ctx="${ctx}" draggable="${!isPhone()}">
+  const timed = splitTaskTitle(t.title);
+  const suffix = `${indicators ? `<span class="task-indicators">${indicators}</span>` : ''}${tags ? `<span class="task-tags">${tags}</span>` : ''}`;
+  return `<div class="row task-row ${timed ? 'task-timed' : ''} ${context ? 'has-context' : ''} ${sel ? 'sel' : ''} ${done ? 'done' : ''} ${cancelled ? 'cancelled' : ''}" role="option" aria-selected="${sel}" tabindex="${sel || (!ui.sel.length && 0) ? 0 : -1}" data-row="${t.id}" data-ctx="${ctx}" draggable="${!isPhone()}">
     <input type="checkbox" class="cb ${cancelled ? 'cancel' : ''} ${some}" aria-label="Complete ${esc(t.title || 'task')}" data-done="${t.id}" ${done || cancelled ? 'checked' : ''} tabindex="-1">
-    <div class="task-content"><div class="task-title-line">${marker}<span class="t" data-title="${t.id}">${esc(t.title) || '<span style="color:var(--ter)">New task</span>'}</span>${indicators ? `<span class="task-indicators">${indicators}</span>` : ''}${tags ? `<span class="task-tags">${tags}</span>` : ''}</div>${context ? `<div class="task-context">${context}</div>` : ''}</div><span class="meta">${meta}</span></div>`;
+    <div class="task-content"><div class="task-title-line"><span class="t" data-title="${t.id}">${taskTitleMarkup(t.title, { parts: timed, marker, suffix })}</span></div>${context ? `<div class="task-context">${context}</div>` : ''}</div><span class="meta">${meta}</span></div>`;
 }
 const filterKey = () => ui.route.view + ':' + (ui.route.id || '');
 function tagFilter(records) {
@@ -236,7 +251,7 @@ function mainView() {
     case 'trash': body = trashView(); break;
     case 'project': body = projectView(r.id); break;
     case 'area': body = areaView(r.id); break;
-    case 'settings': return `<div class="list">${topbar()}<div class="inner set">${renderSettings()}</div></div>`;
+    case 'settings': return `<div class="list">${topbar()}<div class="inner">${listActions({ create: false, selectionTools: false })}<div class="set">${renderSettings()}</div></div></div>`;
     case 'search': body = searchView(r.id ? decodeURIComponent(r.id) : ''); break;
     default: body = todayView();
   }
@@ -265,7 +280,7 @@ function eventsBlock(dateStr) {
 function briefingCard(day) {
   const { next, deadlines } = V.briefing(day);
   if (!next) return '';
-  const link = r => `<a href="#/${r.kind === 'project' ? 'project' : 't'}/${encodeURIComponent(r.id)}">${esc(r.title || 'Untitled')}</a>`;
+  const link = r => `<a href="#/${r.kind === 'project' ? 'project' : 't'}/${encodeURIComponent(r.id)}">${r.kind === 'task' ? taskTitleMarkup(r.title || 'Untitled') : esc(r.title || 'Untitled')}</a>`;
   const due = r => r.deadline < day ? `Overdue · ${fmtShort(r.deadline, day)}` : r.deadline === day ? 'Due today' : `Due ${fmtShort(r.deadline, day)}`;
   const reason = next.deadline && (next.deadline <= day || !V.inToday(next, day)) ? due(next) : next.evening ? 'Planned for this evening' : 'On your Today list';
   return `<section class="briefing" aria-label="Daily briefing"><h2 title="Across all tasks">Act next</h2><div>${link(next)}</div><small>${reason}</small>
@@ -281,6 +296,7 @@ function todayView() {
   h += briefingCard(d);
   if (ui.plan && ui.plan.day === d) h += planCard();
   h += filter.html;
+  h += listActions();
   if (!tasks.length && !evening.length) h += filter.active !== null ? noTagMatches(filter.active) : empty('star', 'Nothing planned for today', 'Press <span class="kbd">N</span> or + to add a task, or pick some from Anytime.');
   if (p.groupToday) {
     const groups = new Map(); for (const t of tasks) { const k = V.containerName(t) || 'Inbox'; (groups.get(k) || groups.set(k, []).get(k)).push(t); }
@@ -300,6 +316,7 @@ function inboxView() {
   let h = head('inbox', COLORS.inbox, 'Inbox', 'Capture now, file later. The original text and link stay with the task.', ts.length ? `<button class="pillbtn" data-act="triage">${icon('ask')}Suggest homes</button>` : '');
   if (ui.triage?.status === 'busy') h += `<div class="plan"><div class="lab">${icon('ask')}Looking for homes…</div></div>`;
   if (ui.triage?.status === 'error') h += `<div class="err">${esc(ui.triage.error)}</div>`;
+  h += listActions();
   if (!ts.length) return h + empty('inbox', 'Inbox is clear', 'Press <span class="kbd">Q</span> to capture, or share to “Tasks” from your phone.');
   h += listbox(ts.map(t => {
     let x = row(t, { ctx: 'inbox' }); const s = ui.triage?.items?.find(i => i.id === t.id && !i.dismissed);
@@ -320,6 +337,7 @@ function upcomingView() {
   const filteredLater = later.map(([ds, items]) => [ds, items.filter(matches)]);
   let h = head('cal', COLORS.upcoming, 'Upcoming', '');
   h += filter.html;
+  h += listActions();
   if (filter.active !== null && ![...unique.values()].some(filter.matches)) h += noTagMatches(filter.active);
   const map = new Map(filteredNear);
   for (let i = 1; i <= 14; i++) {
@@ -341,13 +359,14 @@ function upItems(items, d, withDate) {
   return items.map(x => {
     if (x.type === 'task') return row(x.t, { ctx: 'upcoming', dateLabel: withDate ? fmtShort(x.ds, d) : '' });
     const rec = x.t || x.p; const context = x.t ? V.containerName(x.t) : '';
-    const content = `<span class="row-marker">${icon('flag')}</span><div class="task-content"><span class="t" ${x.t ? `data-title="${x.t.id}"` : ''}>${esc(rec.title)}</span>${context ? `<div class="task-context">${esc(context)}</div>` : ''}</div><span class="meta"><span class="due">${x.t ? 'Deadline' : 'Project deadline'}${withDate ? ' · ' + fmtShort(x.ds, d) : ''}${x.t?.start?.kind === 'date' && x.t.start.date <= d ? ' · in Today' : ''}</span></span>`;
+    const content = `<span class="row-marker">${icon('flag')}</span><div class="task-content"><span class="t" ${x.t ? `data-title="${x.t.id}"` : ''}>${x.t ? taskTitleMarkup(rec.title) : esc(rec.title)}</span>${context ? `<div class="task-context">${esc(context)}</div>` : ''}</div><span class="meta"><span class="due">${x.t ? 'Deadline' : 'Project deadline'}${withDate ? ' · ' + fmtShort(x.ds, d) : ''}${x.t?.start?.kind === 'date' && x.t.start.date <= d ? ' · in Today' : ''}</span></span>`;
     return x.t ? `<div class="row task-row deadline-row ${context ? 'has-context' : ''}" data-row="${x.t.id}" data-ctx="upcoming" tabindex="-1">${content}</div>` : `<a class="row task-row deadline-row project-deadline" href="#/project/${x.p.id}">${content}</a>`;
   }).join('');
 }
 function anytimeView() {
   const d = day(); const ts = V.anytime(d);
   let h = head('layers', COLORS.anytime, 'Anytime', 'Everything you could start now, grouped by where it lives.');
+  h += listActions();
   if (!ts.length) return h + empty('layers', 'Nothing here yet', 'Tasks without a future start date appear here.');
   const groups = new Map();
   for (const t of ts) { const k = t.container?.type === 'inbox' ? 'inbox' : t.container.id; (groups.get(k) || groups.set(k, []).get(k)).push(t); }
@@ -359,12 +378,12 @@ function anytimeView() {
   return h;
 }
 function simpleView(key, ic, title, sub, ts) {
-  let h = head(ic, COLORS[key], title, sub);
+  let h = head(ic, COLORS[key], title, sub) + listActions();
   if (!ts.length) return h + empty(ic, `${title} is empty`, '');
   return h + listbox(ts.map(t => row(t, { ctx: key })).join(''), title);
 }
 function logbookView() {
-  const ts = V.logbook(); let h = head('book', COLORS.logbook, 'Logbook', 'Completed and cancelled tasks. Cancelled tasks don’t count toward progress.');
+  const ts = V.logbook(); let h = head('book', COLORS.logbook, 'Logbook', 'Completed and cancelled tasks. Cancelled tasks don’t count toward progress.') + listActions({ create: false });
   if (!ts.length) return h + empty('book', 'Nothing logged yet', '');
   const g = new Map(); const tz = prefs().tz;
   for (const t of ts.slice(0, 400)) { const k = todayStr(tz, t.completedAt || t.updatedAt); (g.get(k) || g.set(k, []).get(k)).push(t); }
@@ -374,6 +393,7 @@ function logbookView() {
 function trashView() {
   const rs = V.trash().filter(r => !r.trashedWith);
   let h = head('trash', COLORS.trash, 'Trash', 'Items stay here for 30 days, then are deleted for good.', rs.length ? `<button class="btn ghost" data-act="emptytrash" style="color:var(--red)">Empty Trash</button>` : '');
+  h += listActions({ create: false, selectionTools: false });
   if (!rs.length) return h + empty('trash', 'Trash is empty', '');
   return h + listbox(rs.map(r => `<div class="row ${ui.sel.includes(r.id) ? 'sel' : ''}" data-row="${r.id}" data-ctx="trash" tabindex="-1"><span style="color:var(--ter)">${r.kind === 'task' ? icon('note') : r.kind === 'project' ? pie(0) : icon('box')}</span><span class="t">${esc(r.title)}</span><span class="meta"><span class="chip">${r.kind !== 'task' ? r.kind + ' · ' : ''}deleted ${fmtShort(todayStr(prefs().tz, r.trashedAt), day())}</span><button class="btn sec" data-act="restore" data-id="${r.id}">Restore</button></span></div>`).join(''), 'Trash');
 }
@@ -429,6 +449,7 @@ function projectView(id) {
   const projectTasks = V.projectTasks(id); const filter = tagFilter(V.projectTasks(id, { includeDone: true }));
   const ts = projectTasks.filter(filter.matches); const heads = (p.headings || []).filter(hd => !/^waiting for others$/i.test(hd.title.trim()));
   h += filter.html;
+  h += listActions();
   const noHead = ts.filter(t => !t.headingId || !heads.some(x => x.id === t.headingId));
   h += listbox(noHead.map(t => row(t, { showProject: false, showStart: true, ctx: 'project' })).join(''), p.title);
   for (const hd of heads) {
@@ -452,12 +473,12 @@ function areaView(id) {
     return `<a class="project-card" href="#/project/${esc(p.id)}">${pie(pr.frac)}<strong>${esc(p.title)}</strong><span class="project-progress">${pr.total ? pr.done + ' of ' + pr.total + ' tasks complete' : 'No tasks yet'}</span>${p.deadline ? `<span class="due">${icon('flag')}Due ${fmtShort(p.deadline, day())}</span>` : ''}</a>`;
   }).join('') + '</div>';
   const ts = V.areaTasks(id);
-  h += `<div class="sec">Tasks</div>` + (ts.length ? listbox(ts.map(t => row(t, { showProject: false, showStart: true, ctx: 'area' })).join(''), a.title) : '<div class="hint" style="padding:6px 0">No loose tasks</div>');
+  h += `<div class="sec">Tasks</div>` + listActions() + (ts.length ? listbox(ts.map(t => row(t, { showProject: false, showStart: true, ctx: 'area' })).join(''), a.title) : '<div class="hint" style="padding:6px 0">No loose tasks</div>');
   return h;
 }
 function searchView(q) {
   const { titles, deep } = V.search(q);
-  let h = head('search', 'var(--accent)', `Search: ${q}`, `${titles.length + deep.length} results`);
+  let h = head('search', 'var(--accent)', `Search: ${q}`, `${titles.length + deep.length} results`) + listActions();
   const rowAny = (r) => r.kind === 'task' ? row(r, { ctx: 'search', showStart: true }) : `<a class="row" href="#/${r.kind}/${r.id}" style="text-decoration:none;color:inherit"><span style="color:var(--accent)">${r.kind === 'project' ? pie(V.progress(r.id).frac) : icon('box')}</span><span class="t">${esc(r.title)}</span></a>`;
   if (titles.length) h += `<div class="sec">Titles</div>` + titles.map(rowAny).join('');
   if (deep.length) h += `<div class="sec">Notes, checklists and tags</div>` + deep.map(rowAny).join('');
@@ -554,7 +575,7 @@ async function doTriage() {
 export const commands = {
   nav: () => document.body.classList.toggle('navopen'),
   askai: () => { E.commitEdits(); closeInline(false); openTaskAssistant(); },
-  new: () => newTaskHere(), quick: () => D.quickEntry(), find: () => D.quickFind(),
+  new: () => isPhone() ? D.quickEntry({ inCurrentList: true }) : newTaskHere(), quick: () => D.quickEntry(), find: () => D.quickFind(),
   when: () => { const s = selection(); if (s.length) D.whenPicker(s); else toast('Select a task first'); },
   deadline: () => { const s = selection(); if (s.length) D.deadlinePicker(s); },
   move: () => { const s = selection(); if (s.length) D.movePicker(s); else toast('Select a task first'); },

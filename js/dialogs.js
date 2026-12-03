@@ -53,28 +53,39 @@ function arrowNav(el) { el.addEventListener('keydown', e => { if (e.key !== 'Arr
 
 // ---------------- Quick Entry ----------------
 export function quickEntry(pre = {}) {
+  // A list's New button can supply context without creating a record before Save.
+  // Global Quick Entry and shared links continue to start in Inbox.
+  const route = pre.inCurrentList ? { ...ui.route } : {};
+  const parent = ['project', 'area'].includes(route.view) ? get(route.id) : null;
+  const container = parent && !parent.trashedAt ? { type: parent.kind, id: parent.id } : { type: 'inbox' };
+  const initial = container.type !== 'inbox' ? 'anytime' : ['today', 'someday', 'anytime'].includes(route.view) ? route.view : 'inbox';
+  const tag = ['today', 'project'].includes(route.view) ? (ui.tagFilters?.[route.view + ':' + (route.id || '')] ?? null) : null;
+  const tags = tag === null ? [] : [tag];
+  const labels = { inbox: 'Inbox', today: 'Today', evening: 'This Evening', someday: 'Someday', anytime: 'Anytime' };
+  const destination = w => container.type === 'inbox' ? labels[w] : `${parent.title} · ${labels[w]}`;
   const d = dialog(`<h4>${icon('plus')}New task <span class="kbd hide-phone" style="margin-left:auto">Q</span></h4>
     <textarea class="field" data-qt rows="1" placeholder="What do you need to do?" autofocus style="font-weight:650;min-height:0;resize:none">${esc(pre.title || '')}</textarea>
     <textarea class="field" data-qn rows="2" placeholder="Notes" style="margin-top:6px">${esc(pre.note || '')}</textarea>
     <input class="field" data-qu placeholder="Link (optional)" value="${esc(pre.url || '')}" style="margin-top:6px;font-size:13px">
-    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><button class="pill" data-w="inbox">${icon('inbox')}Inbox</button><button class="pill" data-w="today">${icon('star')}Today</button><button class="pill" data-w="evening">${icon('moon')}Evening</button><button class="pill" data-w="someday">${icon('box')}Someday</button></div>
+    <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">${container.type === 'inbox' ? `<button class="pill" data-w="inbox">${icon('inbox')}Inbox</button>` : ''}${initial === 'anytime' ? `<button class="pill" data-w="anytime">${icon('layers')}Anytime</button>` : ''}<button class="pill" data-w="today">${icon('star')}Today</button><button class="pill" data-w="evening">${icon('moon')}Evening</button><button class="pill" data-w="someday">${icon('box')}Someday</button></div>
     <div class="hint" style="margin-top:8px" data-where>Saves to Inbox</div>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>`, { label: 'New task' });
-  let where = 'inbox';
-  const setW = (w) => { where = w; d.el.querySelectorAll('[data-w]').forEach(b => b.style.boxShadow = b.dataset.w === w ? 'inset 0 0 0 1.5px var(--accent)' : ''); d.el.querySelector('[data-where]').textContent = { inbox: 'Saves to Inbox', today: 'Saves to Today', evening: 'Saves to This Evening', someday: 'Saves to Someday' }[w]; };
-  setW('inbox');
+  let where = initial;
+  const setW = (w) => { where = w; d.el.querySelectorAll('[data-w]').forEach(b => { b.style.boxShadow = b.dataset.w === w ? 'inset 0 0 0 1.5px var(--accent)' : ''; b.setAttribute('aria-pressed', String(b.dataset.w === w)); }); d.el.querySelector('[data-where]').textContent = `Saves to ${destination(w)}`; };
+  setW(initial);
   d.el.querySelectorAll('[data-w]').forEach(b => b.onclick = () => setW(b.dataset.w));
   const save = () => {
     const title = d.el.querySelector('[data-qt]').value.trim(); if (!title) { d.el.querySelector('[data-qt]').focus(); return; }
+    if (container.id && (!get(container.id) || get(container.id).trashedAt)) { toast('This list is no longer available. Close this entry and choose another list.'); return; }
     const note = d.el.querySelector('[data-qn]').value.trim(); const url = d.el.querySelector('[data-qu]').value.trim();
     const dd = day();
-    const start = where === 'today' || where === 'evening' ? { kind: 'date', date: dd } : where === 'someday' ? { kind: 'someday' } : { kind: 'none' };
+    const start = where === 'today' || where === 'evening' ? { kind: 'date', date: dd } : where === 'someday' ? { kind: 'someday' } : where === 'anytime' ? { kind: 'anytime' } : { kind: 'none' };
     const lines = title.split('\n').map(x => x.trim()).filter(Boolean);
     for (const ln of lines) {
       const sources = url && /^https?:\/\//i.test(url) ? [{ id: uid('s'), kind: 'url', title: url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60), url, addedAt: Date.now() }] : [];
-      A.newTask({ title: ln, note, start, evening: where === 'evening', sources }, 'Quick Entry');
+      A.newTask({ title: ln, note, start: { ...start }, container: { ...container }, tags: [...tags], evening: where === 'evening', sources }, 'Quick Entry');
     }
-    d.close(true); toast(`Saved to ${{ inbox: 'Inbox', today: 'Today', evening: 'This Evening', someday: 'Someday' }[where]}`, { undoable: true });
+    d.close(true); toast(`Saved to ${destination(where)}`, { undoable: true });
   };
   d.el.querySelector('[data-ok]').onclick = save; d.el.querySelector('[data-x]').onclick = () => d.close();
   // Enter saves; pasting several lines creates one task per line.

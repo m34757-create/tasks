@@ -1,0 +1,89 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { splitTaskTitle } from '../js/task-title.js';
+
+test('the supplied morning range is separated from its task description', () => {
+  assert.deepEqual(splitTaskTitle('8:30–9:30 am · FRCR: 20 timed questions and a quick review'), {
+    time: '08:30–09:30', title: 'FRCR: 20 timed questions and a quick review',
+    fixed: false, originalTime: '8:30–9:30 am',
+  });
+});
+
+test('the supplied Fixed prefix selects the fixed presentation without losing the time', () => {
+  assert.deepEqual(splitTaskTitle('Fixed: 10–10:15 am · Follow up with Nat'), {
+    time: '10:00–10:15', title: 'Follow up with Nat', fixed: true,
+    originalTime: '10–10:15 am',
+  });
+});
+
+test('evening ranges use a padded 24-hour display', () => {
+  assert.equal(splitTaskTitle('7:30–7:55 pm · FRCR recall: 25 minutes, then stop.').time, '19:30–19:55');
+});
+
+test('single times match the reference and preserve task wording', () => {
+  assert.deepEqual(splitTaskTitle('07:00 Hit the gym with Alex'), {
+    time: '07:00', title: 'Hit the gym with Alex', fixed: false, originalTime: '07:00',
+  });
+  assert.equal(splitTaskTitle('8am — Coffee with Sarah').time, '08:00');
+  assert.equal(splitTaskTitle('15:30 Budget review').time, '15:30');
+});
+
+test('dotted meridiems, case and supported range dashes are recognized', () => {
+  for (const dash of ['-', '–', '—', 'to']) {
+    assert.equal(splitTaskTitle(`  FIXED: 7:30 ${dash} 7:55 P.M. • Review cases`).time, '19:30–19:55');
+    assert.equal(splitTaskTitle(`  FIXED: 7:30 ${dash} 7:55 P.M. • Review cases`).fixed, true);
+  }
+});
+
+test('noon, midnight and a shared meridiem crossing noon are correct', () => {
+  assert.equal(splitTaskTitle('12 am · Check in').time, '00:00');
+  assert.equal(splitTaskTitle('12 pm · Lunch').time, '12:00');
+  assert.equal(splitTaskTitle('11–1 pm · Workshop').time, '11:00–13:00');
+  assert.equal(splitTaskTitle('11 am–1 · Workshop').time, '11:00–13:00');
+});
+
+test('explicit and shared-meridiem overnight ranges remain overnight', () => {
+  assert.equal(splitTaskTitle('11 pm–1 am · Night shift').time, '23:00–01:00');
+  assert.equal(splitTaskTitle('11 pm–1 · Night shift').time, '23:00–01:00');
+  assert.equal(splitTaskTitle('11–1 am · Night shift').time, '23:00–01:00');
+  assert.equal(splitTaskTitle('23:00–01:30 · Night shift').time, '23:00–01:30');
+});
+
+test('explicit 24-hour tokens can accompany a meridiem on the other endpoint', () => {
+  assert.equal(splitTaskTitle('13:00–2 pm · Review').time, '13:00–14:00');
+  assert.equal(splitTaskTitle('11 pm–00:30 · Review').time, '23:00–00:30');
+});
+
+test('ordinary numeric titles, durations and dates are unchanged', () => {
+  for (const title of ['20 timed questions', '10–15 minutes of meditation', '25 min walk', '2026-12-03 plan', '4/12/2026 appointment', '1. Read chapter', '12 steps', 'Fixed: 10 questions']) {
+    assert.equal(splitTaskTitle(title), null, title);
+  }
+});
+
+test('invalid clocks cannot be parsed through a valid shorter prefix', () => {
+  for (const title of ['25:00 Review', '12:60 Review', '9:5 Review', '10:300 Review', '100:30 Review', '08:30.5 Review', '0 am Review', '13 pm Review', '8:30–25:00 Review', '8:30–9:75 Review']) {
+    assert.equal(splitTaskTitle(title), null, title);
+  }
+});
+
+test('a clear boundary and task description are required', () => {
+  for (const title of ['08:30', '8:30–9:30 am', '08:30 ·', '08:30meeting', '08:30amazing', '08:30 / 09:30', '08:30 ---']) {
+    assert.equal(splitTaskTitle(title), null, title);
+  }
+});
+
+test('common title separators are removed only at the time boundary', () => {
+  for (const separator of [' · ', ' • ', ' | ', ' / ', ': ', '. ', ' — ', ' - ']) {
+    assert.equal(splitTaskTitle(`08:30${separator}Read A/B: chest – abdomen`).title, 'Read A/B: chest – abdomen');
+  }
+});
+
+test('the stored input is unchanged and output remains plain text', () => {
+  const original = 'Fixed: 10–10:15 am · <Review> & discuss "cases"';
+  assert.equal(splitTaskTitle(original).title, '<Review> & discuss "cases"');
+  assert.equal(original, 'Fixed: 10–10:15 am · <Review> & discuss "cases"');
+});
+
+test('nonstring values are not coerced into titles', () => {
+  for (const value of [null, undefined, 830, {}, []]) assert.equal(splitTaskTitle(value), null);
+});
