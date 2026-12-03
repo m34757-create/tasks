@@ -22,7 +22,7 @@ export function renderSettings() {
   <h2>Appearance</h2>
   <div class="card appearance">
     <label>Display mode<select class="field" data-p="theme">${Object.entries({auto:'Match device',light:'Light',dark:'Dark'}).map(([value, label]) => `<option value="${value}" ${p.theme === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-    <fieldset class="palettes"><legend>Color palette</legend>${Object.entries({sage:'Sage',sand:'Sandstone',coast:'Coastal blue',plum:'Dusty plum'}).map(([id,name]) => `<label data-palette="${id}"><input type="radio" name="palette" data-p="palette" value="${id}" ${(p.palette || 'sage') === id ? 'checked' : ''}><span class="sample" aria-hidden="true"></span>${name}</label>`).join('')}</fieldset>
+    <fieldset class="palettes"><legend>Color palette</legend>${Object.entries({things:'Things Blue',sage:'Sage',sand:'Sandstone',coast:'Coastal blue',plum:'Dusty plum'}).map(([id,name]) => `<label data-palette="${id}"><input type="radio" name="palette" data-p="palette" value="${id}" ${(p.palette || 'things') === id ? 'checked' : ''}><span class="sample" aria-hidden="true"></span>${name}</label>`).join('')}</fieldset>
   </div>
   <h2>Sync between your Mac and phone</h2>
   <p>Your tasks sync through a small free script that runs in <b>your own Google account</b> and stores them in a Google Sheet in your Drive. Follow <b>SETUP.md</b> (step 2) to create it, then paste its two values here.</p>

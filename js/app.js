@@ -104,7 +104,7 @@ export function render(force = false) {
   const sideScroll = $('.side-scroll')?.scrollTop || 0;
   const active = document.activeElement; const activeKey = active?.dataset?.key;
   document.documentElement.dataset.theme = prefs().theme === 'auto' ? '' : prefs().theme;
-  document.documentElement.dataset.palette = prefs().palette || 'sage';
+  document.documentElement.dataset.palette = prefs().palette || 'things';
   app.innerHTML = sidebar() + `<div class="column-divider" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="${Math.floor(innerWidth * .45)}" aria-valuenow="${Math.round($('.side')?.getBoundingClientRect().width || 280)}" tabindex="0" title="Drag to resize · double-click to reset"></div>` + `<main class="main">${mainView()}${ui.sheetId ? E.sheet(ui.sheetId) : ''}${toolbar()}${bulkbar()}</main>`;
   $('.side-scroll').scrollTop = sideScroll;
   document.querySelector('meta[name=theme-color]').content = getComputedStyle($('.side')).backgroundColor;

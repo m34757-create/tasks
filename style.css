@@ -383,3 +383,18 @@ h1.lt { letter-spacing:-.035em; font-size:29px; line-height:1.22; }
   .agenda-items > .row,[role=listbox] > .row { min-height:46px; }
   .cb { width:20px; height:20px; }
 }
+
+[data-palette=things] { --paper:#e9edf3; --night:#21242a; --ink:#205fba; --glow:#8bbcff; }
+:root[data-palette=things] {
+  --bg:light-dark(#eef0f3,#21242a); --side:light-dark(#dde2ea,#191c22);
+  --card:light-dark(#f6f7f9,#2a2e36); --text:light-dark(#222936,#ecedf1);
+  --sel:light-dark(#c8ddfb,#2b466a); --accent:light-dark(#205fba,#8bbcff);
+  --c-today:#da9813; --c-upc:light-dark(#c94252,#ff8993);
+}
+:root[data-palette=things] .side .it.on { background:var(--ink); color:white; }
+:root[data-palette=things] .side .it.on > span { color:white!important; }
+:root[data-palette=things] .sec:not(.btn),:root[data-palette=things] .project-card strong { color:var(--accent); }
+:root[data-palette=things] .agenda-day .day { padding:8px 10px; border-radius:6px; background:var(--side); }
+:root[data-palette=things] .date-tile { color:var(--c-upc); }
+:root[data-palette=things] .agenda-day:first-of-type .day { background:var(--sel); }
+:root[data-palette=things] .briefing { border-left:4px solid var(--c-today); }
