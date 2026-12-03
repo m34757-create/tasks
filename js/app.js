@@ -100,9 +100,13 @@ export function render(force = false) {
   if (!force && editing() && !ui.renderNow) { clearTimeout(holdTimer); holdTimer = setTimeout(() => render(), 1200); return; }
   ui.renderNow = false;
   const app = $('#app'); const scroll = $('.list')?.scrollTop || 0; const sheetScroll = $('.sheet')?.scrollTop || 0;
+  const sideScroll = $('.side-scroll')?.scrollTop || 0;
   const active = document.activeElement; const activeKey = active?.dataset?.key;
   document.documentElement.dataset.theme = prefs().theme === 'auto' ? '' : prefs().theme;
+  document.documentElement.dataset.palette = prefs().palette || 'sage';
   app.innerHTML = sidebar() + `<div class="column-divider" role="separator" aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="${Math.floor(innerWidth * .45)}" aria-valuenow="${Math.round($('.side')?.getBoundingClientRect().width || 280)}" tabindex="0" title="Drag to resize · double-click to reset"></div>` + `<main class="main">${mainView()}${ui.sheetId ? E.sheet(ui.sheetId) : ''}${toolbar()}${bulkbar()}</main>`;
+  $('.side-scroll').scrollTop = sideScroll;
+  document.querySelector('meta[name=theme-color]').content = getComputedStyle($('.side')).backgroundColor;
   const l = $('.list'); if (l) l.scrollTop = scroll; const sh = $('.sheet'); if (sh) sh.scrollTop = sheetScroll;
   if (activeKey) { const el = $(`[data-key="${CSS.escape(activeKey)}"]`); if (el) el.focus({ preventScroll: true }); }
   E.afterRender(); autoGrow();
@@ -115,15 +119,15 @@ document.addEventListener('click', event => {
   const toggle = event.target.closest('[data-collapse-area]');
   if (!toggle) return;
   const id = toggle.dataset.collapseArea;
-  const collapsed = new Set(prefs().collapsedAreas || []);
-  collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
-  setPrefs({ collapsedAreas: [...collapsed] });
+  const expanded = new Set(prefs().expandedAreas || []);
+  expanded.has(id) ? expanded.delete(id) : expanded.add(id);
+  setPrefs({ expandedAreas: [...expanded] });
   render(true);
   $('[data-collapse-area="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
 });
 function sidebar() {
   const c = countBadges(); const r = ui.route;
-  let h = '<nav class="side" aria-label="Lists">';
+  let h = '<nav class="side" aria-label="Lists"><div class="side-scroll">';
   for (const [k, ic, lab] of LISTS) {
     const on = r.view === k && !ui.sheetId ? 'on' : (r.view === k ? 'on' : '');
     let n = '';
@@ -132,19 +136,19 @@ function sidebar() {
     h += `<a class="it ${on}" href="#/${k}" data-drop="${k}" style="--ic:${COLORS[k]}"><span style="color:${COLORS[k]}">${icon(ic)}</span><span>${lab}</span>${n}</a>`;
     if (k === 'inbox' || k === 'someday') h += '<div class="gap" style="height:8px"></div>';
   }
-  h += '<div class="gap"></div>';
+  h += '<h2 class="side-heading">Projects &amp; areas</h2>';
   const loose = V.projects(null);
   for (const p of loose) h += projLink(p, 0);
   for (const a of V.areas()) {
-    const collapsed = (prefs().collapsedAreas || []).includes(a.id);
-    h += `<div class="area-header"><button class="area-toggle" data-collapse-area="${esc(a.id)}" aria-label="${esc((collapsed ? 'Expand ' : 'Collapse ') + a.title)}" aria-expanded="${!collapsed}" aria-controls="area-projects-${esc(a.id)}"><span aria-hidden="true">${collapsed ? '▸' : '▾'}</span></button><a class="it area ${r.view === 'area' && r.id === a.id ? 'on' : ''}" href="#/area/${a.id}" data-drop="area:${a.id}"><span style="color:var(--sec)">${icon('box')}</span><span>${esc(a.title)}</span></a></div>`;
+    const collapsed = !(prefs().expandedAreas || []).includes(a.id);
+    h += `<div class="area-header"><a class="it area ${r.view === 'area' && r.id === a.id ? 'on' : ''}" href="#/area/${a.id}" data-drop="area:${a.id}"><span style="color:var(--sec)">${icon('box')}</span><span>${esc(a.title)}</span></a><button class="area-toggle" data-collapse-area="${esc(a.id)}" aria-label="${esc((collapsed ? 'Show projects in ' : 'Hide projects in ') + a.title)}" aria-expanded="${!collapsed}" aria-controls="area-projects-${esc(a.id)}"><span aria-hidden="true">${collapsed ? 'Show' : 'Hide'}</span></button></div>`;
     h += `<div id="area-projects-${esc(a.id)}" class="area-projects" ${collapsed ? 'hidden' : ''}>`;
     for (const p of V.projects(a.id)) h += projLink(p, 1);
     h += '</div>';
   }
   const s = syncState; const sc = !syncCfg().url ? 'off' : s.status === 'ok' ? 'ok' : s.status === 'error' ? 'err' : s.status === 'syncing' ? 'busy' : 'off';
   const st = !syncCfg().url ? 'Not syncing' : s.status === 'ok' ? 'Synced' : s.status === 'syncing' ? 'Syncing…' : s.status === 'offline' ? 'Offline' : s.status === 'error' ? 'Sync error' : 'Sync';
-  h += `<div class="foot"><button class="it" data-act="newlist">${icon('plus')}<span>New list</span></button><button class="syncdot ${sc}" data-act="syncnow" title="${esc(s.error || st)}"><i></i>${st}</button><a class="it" style="flex:none;width:auto" href="#/settings" title="Settings" aria-label="Settings">${icon('gear')}</a></div>`;
+  h += `</div><div class="foot"><button class="it" data-act="newlist">${icon('plus')}<span>New list</span></button><button class="syncdot ${sc}" data-act="syncnow" title="${esc(s.error || st)}"><i></i>${st}</button><a class="it" style="flex:none;width:auto" href="#/settings" title="Settings" aria-label="Settings">${icon('gear')}</a></div>`;
   return h + '</nav>';
 }
 function projLink(p, indent) {

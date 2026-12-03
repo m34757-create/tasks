@@ -5,8 +5,8 @@
   "start_url": "./#/today",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#2F6FEB",
+  "background_color": "#d7dfd5",
+  "theme_color": "#c5d0c2",
   "icons": [
     {
       "src": "icons/icon-192.png",

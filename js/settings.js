@@ -19,7 +19,12 @@ export function renderSettings() {
   const st = (k) => status[k] ? `<div class="status ${status[k].ok ? 'ok' : 'bad'}">${esc(status[k].msg)}</div>` : '';
   const keyOnDevice = a.keys?.[a.provider];
   return `<h1 class="lt"><span style="color:var(--sec)">${icon('gear')}</span>Settings</h1>
-  <h2>1 · Sync between your Mac and phone</h2>
+  <h2>Appearance</h2>
+  <div class="card appearance">
+    <label>Display mode<select class="field" data-p="theme">${Object.entries({auto:'Match device',light:'Light',dark:'Dark'}).map(([value, label]) => `<option value="${value}" ${p.theme === value ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <fieldset class="palettes"><legend>Color palette</legend>${Object.entries({sage:'Sage',sand:'Sandstone',coast:'Coastal blue',plum:'Dusty plum'}).map(([id,name]) => `<label data-palette="${id}"><input type="radio" name="palette" data-p="palette" value="${id}" ${(p.palette || 'sage') === id ? 'checked' : ''}><span class="sample" aria-hidden="true"></span>${name}</label>`).join('')}</fieldset>
+  </div>
+  <h2>Sync between your Mac and phone</h2>
   <p>Your tasks sync through a small free script that runs in <b>your own Google account</b> and stores them in a Google Sheet in your Drive. Follow <b>SETUP.md</b> (step 2) to create it, then paste its two values here.</p>
   <div class="card">
     <label>Web app URL (ends in /exec)</label><input class="field" data-s="url" value="${esc(s.url || '')}" placeholder="https://script.google.com/macros/s/…/exec">
@@ -27,7 +32,7 @@ export function renderSettings() {
     <div class="rowf" style="margin-top:10px"><button class="btn" data-a="savesync">Save and test</button><button class="btn sec" data-a="syncnow">Sync now</button>${s.url ? `<span class="hint">Status: ${esc(syncState.status)}${syncState.last ? ' · last ' + new Date(syncState.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}${syncState.error ? ' · ' + esc(syncState.error) : ''}</span>` : ''}</div>${st('sync')}
     <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--text)"><input type="checkbox" data-a="emailrem" ${p.emailReminders ? 'checked' : ''} ${s.url ? '' : 'disabled'}> Email me reminders (works even when the app is closed)</label>
   </div>
-  <h2>2 · AI</h2>
+  <h2>AI</h2>
   <p>To use GPT for task suggestions, daily plans and inbox triage, connect your Google script above, select OpenAI, save your OpenAI API key and choose <b>Test AI</b>. API usage is billed separately from ChatGPT subscriptions. With a ChatGPT subscription alone, use <b>Copy for ChatGPT</b> and <b>Paste ChatGPT’s reply</b> in a task. Don’t put patient-identifiable information in notes you send to AI.</p>
   <div class="card">
     <label>Provider</label><select class="field" data-ai="provider">${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${a.provider === k ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
@@ -41,7 +46,7 @@ export function renderSettings() {
     <div class="rowf" style="margin-top:10px"><button class="btn ai" data-a="testai">Test AI</button></div>${st('ai')}
     <label style="display:flex;gap:8px;align-items:center;margin-top:12px;color:var(--text)"><input type="checkbox" data-a="autoplan" ${p.autoPlan ? 'checked' : ''}> Plan my day automatically when I first open Today (uses one AI request a day)</label>
   </div>
-  <h2>3 · Roster</h2>
+  <h2>Roster</h2>
   <p>Shows your shifts above Today and in Upcoming (read-only). Reads the Google Sheet through your Google script, so it works with private sheets you can open. Refreshes when you open the app and every 6 hours.</p>
   <div class="card">
     <label>Roster Google Sheet link</label><input class="field" data-r="sheetUrl" value="${esc(r.sheetUrl || '')}" placeholder="https://docs.google.com/spreadsheets/d/…">
@@ -52,19 +57,19 @@ export function renderSettings() {
     <div class="rowf" style="margin-top:10px"><button class="btn" data-a="saveroster">Save and load</button>${rc?.fetchedAt ? `<span class="hint">${rc.events?.length || 0} shifts · loaded ${new Date(rc.fetchedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · layout: ${esc(rc.layout || '')}</span>` : ''}</div>${st('roster')}
     ${rc?.events?.length ? `<details style="margin-top:8px"><summary class="hint">Preview what was read</summary><div class="hint" style="font-family:ui-monospace,monospace;white-space:pre;overflow:auto;max-height:180px">${rc.events.slice(0, 40).map(e => `${e.date}  ${e.start || '--:--'}–${e.end || '--:--'}  ${esc(e.title)}`).join('\n')}</div></details>` : ''}
   </div>
-  <h2>4 · Time zone</h2>
+  <h2>Time zone</h2>
   <div class="card">
     <p>Today, “overdue” and reminders use your planning time zone. Deadlines are dates and never shift. This device is in <b>${esc(deviceTz())}</b>.</p>
     <label style="display:flex;gap:8px;align-items:center;color:var(--text)"><input type="checkbox" data-a="autotz" ${p.autoTz ? 'checked' : ''}> Follow my device when I travel (recommended)</label>
     <label>Planning time zone</label><select class="field" data-p="tz">${[...new Set([p.tz, deviceTz(), ...TZS])].map(z => `<option ${z === p.tz ? 'selected' : ''}>${esc(z)}</option>`).join('')}</select>
   </div>
-  <h2>5 · Appearance and notifications</h2>
+  <h2>Today and notifications</h2>
   <div class="card">
-    <label>Theme</label><select class="field" data-p="theme">${['auto', 'light', 'dark'].map(x => `<option ${p.theme === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+
     <label style="display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--text)"><input type="checkbox" data-a="groupToday" ${p.groupToday ? 'checked' : ''}> Group Today by project</label>
     <label style="display:flex;gap:8px;align-items:center;margin-top:10px;color:var(--text)"><input type="checkbox" data-a="notify" ${p.notify ? 'checked' : ''}> Show system notifications for reminders while the app is open ${'Notification' in window ? `(permission: ${Notification.permission})` : '(not supported here)'}</label>
   </div>
-  <h2>6 · Your data</h2>
+  <h2>Your data</h2>
   <div class="card">
     <p>${all().length} items on this device. Export is your backup and your exit route.</p>
     <div class="rowf"><button class="btn sec" data-a="export">${icon('doc')}Export JSON</button><button class="btn sec" data-a="exportmd">${icon('note')}Export Markdown</button><label class="btn sec" style="margin:0">${icon('arrow')}Import JSON<input type="file" accept=".json,application/json" data-a="import" hidden></label></div>
@@ -77,7 +82,7 @@ function val(sel) { return $(sel)?.value?.trim() ?? ''; }
 document.addEventListener('change', async (e) => {
   const el = e.target; if (!el.closest('.set')) return;
   if (el.dataset.ai) { const a = aiCfg(); if (el.dataset.ai === 'key') return; a[el.dataset.ai] = el.value.trim(); if (el.dataset.ai === 'provider') { a.model = PROVIDERS[a.provider].defaultModel || ''; if (a.provider === 'openai') a.route = 'script'; status.modelList = []; status.models = null; } setAiCfg(a); status.ai = null; render(true); }
-  if (el.dataset.p) { setPrefs({ [el.dataset.p]: el.value }); if (el.dataset.p === 'tz') { A.recomputeFloatingReminders(); toast(`Planning time zone: ${el.value}`); } render(true); }
+  if (el.dataset.p) { setPrefs({ [el.dataset.p]: el.value }); if (el.dataset.p === 'tz') { A.recomputeFloatingReminders(); toast(`Planning time zone: ${el.value}`); } render(true); if (el.dataset.p === 'palette') $(`[data-p="palette"][value="${el.value}"]`)?.focus({ preventScroll: true }); }
   const act = el.dataset.a;
   if (act === 'autotz') { setPrefs({ autoTz: el.checked }); if (el.checked && prefs().tz !== deviceTz()) { setPrefs({ tz: deviceTz(), lastTzSeen: deviceTz() }); A.recomputeFloatingReminders(); } render(true); }
   if (act === 'groupToday' || act === 'autoplan') setPrefs({ [act === 'autoplan' ? 'autoPlan' : act]: el.checked });
