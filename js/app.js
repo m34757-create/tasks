@@ -175,7 +175,7 @@ export function row(t, { showProject = true, showStart = false, ctx = '' } = {})
   let meta = '';
   if (showProject) {
     const n = V.containerName(t);
-    if (n && t.container?.type === 'project') meta += `<a class="chip proj" href="#/project/${esc(t.container.id)}" title="Open project">${icon('box')}${esc(n)}</a>`;
+    if (n && t.container?.type === 'project') meta += `<a class="chip proj" href="#/project/${esc(t.container.id)}" title="Open project">${pie(V.progress(t.container.id).frac)}${esc(n)}</a>`;
     else if (n) meta += `<span class="chip">${esc(n)}</span>`;
   }
   if (t.parentId && get(t.parentId)) meta += `<span class="chip" title="Subtask of ${esc(get(t.parentId).title)}">↳ ${esc(get(t.parentId).title).slice(0, 24)}</span>`;
@@ -402,7 +402,7 @@ function areaView(id) {
   const ps = V.projects(id);
   if (ps.length) h += `<div class="sec">Projects <span class="heading-count">${ps.length}</span></div><div class="project-grid">` + ps.map(p => {
     const pr = V.progress(p.id);
-    return `<a class="project-card" href="#/project/${esc(p.id)}"><div class="project-card-top"><span class="project-kind">${icon('box')}Project</span><span aria-hidden="true">↗</span></div><strong>${esc(p.title)}</strong><div class="project-progress">${pie(pr.frac)}<span class="project-kind">Project</span><span>${pr.total ? pr.done + ' of ' + pr.total + ' tasks complete' : 'No tasks yet'}</span></div><progress value="${pr.done}" max="${pr.total || 1}" aria-label="${esc(p.title)} progress"></progress>${p.deadline ? `<span class="due">${icon('flag')}Due ${fmtShort(p.deadline, day())}</span>` : ''}</a>`;
+    return `<a class="project-card" href="#/project/${esc(p.id)}">${pie(pr.frac)}<strong>${esc(p.title)}</strong><span class="project-progress">${pr.total ? pr.done + ' of ' + pr.total + ' tasks complete' : 'No tasks yet'}</span>${p.deadline ? `<span class="due">${icon('flag')}Due ${fmtShort(p.deadline, day())}</span>` : ''}</a>`;
   }).join('') + '</div>';
   const ts = V.areaTasks(id);
   h += `<div class="sec">Tasks</div>` + (ts.length ? listbox(ts.map(t => row(t, { showProject: false, showStart: true, ctx: 'area' })).join(''), a.title) : '<div class="hint" style="padding:6px 0">No loose tasks</div>');

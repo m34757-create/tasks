@@ -40,8 +40,17 @@ const P = {
 };
 export const icon = (n, cls = '') => `<svg class="ic ${cls}" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || ''}</svg>`;
 export function pie(frac) {
-  const r = 4.2; let inner = '';
-  if (frac >= 1) inner = `<circle cx="8" cy="8" r="${r}" fill="currentColor"/>`;
-  else if (frac > 0) { const a = 2 * Math.PI * frac, x = 8 + r * Math.sin(a), y = 8 - r * Math.cos(a); inner = `<path d="M8 8 L8 ${8 - r} A${r} ${r} 0 ${frac > .5 ? 1 : 0} 1 ${x.toFixed(2)} ${y.toFixed(2)} Z" fill="currentColor"/>`; }
-  return `<svg class="ic pie" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>${inner}</svg>`;
+  const value = typeof frac === 'number' || typeof frac === 'string' ? Number(frac) : 0;
+  const progress = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  // Keep a clear gap between the full outline and the clockwise progress sector.
+  const r = 4.95;
+  let inner = '';
+  if (progress === 1) {
+    inner = `<circle cx="8" cy="8" r="${r}" fill="currentColor" stroke="none"/>`;
+  } else if (progress > 0) {
+    const angle = 2 * Math.PI * progress;
+    const x = 8 + r * Math.sin(angle), y = 8 - r * Math.cos(angle);
+    inner = `<path d="M8 8 L8 ${8 - r} A${r} ${r} 0 ${progress > .5 ? 1 : 0} 1 ${x} ${y} Z" fill="currentColor" stroke="none"/>`;
+  }
+  return `<svg class="ic pie" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.3"/>${inner}</svg>`;
 }
